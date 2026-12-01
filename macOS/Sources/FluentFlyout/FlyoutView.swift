@@ -2,20 +2,26 @@ import SwiftUI
 
 struct FlyoutView: View {
     @ObservedObject var model: FlyoutModel
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var seekPosition: Double?
+    @State private var artworkAccent: Color?
+
+    private var accent: Color { artworkAccent ?? Color(red: 0.56, green: 0.84, blue: 0.81) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 15) {
             HStack {
                 Label("Now Playing", systemImage: "waveform")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(1.2)
+                    .textCase(.uppercase)
+                    .foregroundStyle(accent)
                 Spacer()
                 options
             }
 
             if let track = model.track {
-                TrackHeader(track: track, artwork: model.artwork, artworkSize: 62)
+                trackDetails(track)
                 playback(for: track)
             } else {
                 emptyState
@@ -26,14 +32,58 @@ struct FlyoutView: View {
                 Text(error).font(.caption).foregroundStyle(.secondary)
             }
             if let output = model.output {
-                Divider()
                 volume(output)
             }
         }
-        .padding(18)
-        .frame(width: 330)
+        .padding(17)
+        .frame(width: 354)
         .fixedSize(horizontal: false, vertical: true)
+        .background { backdrop }
+        .environment(\.colorScheme, .dark)
+        .tint(accent)
+        .onAppear { updateAccent(from: model.artwork) }
+        .onChange(of: model.artwork) { updateAccent(from: $0) }
         .onChange(of: model.track?.key) { _ in seekPosition = nil }
+    }
+
+    private var backdrop: some View {
+        ZStack(alignment: .topLeading) {
+            Rectangle()
+                .fill(Color(red: 0.07, green: 0.08, blue: 0.10).opacity(reduceTransparency ? 1 : 0.80))
+            RadialGradient(
+                colors: [accent.opacity(0.20), accent.opacity(0.06), .clear],
+                center: .topLeading, startRadius: 10, endRadius: 265
+            )
+            LinearGradient(
+                colors: [.white.opacity(0.045), .clear], startPoint: .top, endPoint: .bottom
+            )
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func trackDetails(_ track: Track) -> some View {
+        HStack(spacing: 14) {
+            ArtworkTile(artwork: model.artwork, size: 82, accent: accent)
+                .shadow(color: .black.opacity(0.40), radius: 7, y: 4)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(track.title)
+                    .font(.system(size: 25, weight: .medium, design: .serif))
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                if !track.artist.isEmpty {
+                    Text(track.artist)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Text(track.album.isEmpty ? track.key.player.name : "\(track.album) · \(track.key.player.name)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        }
     }
 
     private var options: some View {
@@ -51,46 +101,53 @@ struct FlyoutView: View {
             Button("Quit FluentFlyout") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         } label: {
-            Image(systemName: "ellipsis.circle")
-                .font(.system(size: 16))
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 30, height: 24)
+                .background(.white.opacity(0.08), in: Capsule())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .help("FluentFlyout options")
         .accessibilityLabel("FluentFlyout options")
     }
 
     private func playback(for track: Track) -> some View {
-        VStack(spacing: 9) {
+        VStack(spacing: 10) {
             if track.duration > 0 {
                 let progress = min(seekPosition ?? track.position, track.duration)
-                Slider(
-                    value: Binding(get: { progress }, set: { seekPosition = $0 }),
-                    in: 0...track.duration
-                ) { Text("Playback position") } onEditingChanged: { editing in
-                    guard !editing, let seekPosition else { return }
-                    model.perform(.seek(seekPosition))
-                    self.seekPosition = nil
+                VStack(spacing: 3) {
+                    Slider(
+                        value: Binding(get: { progress }, set: { seekPosition = $0 }),
+                        in: 0...track.duration
+                    ) { Text("Playback position") } onEditingChanged: { editing in
+                        guard !editing, let seekPosition else { return }
+                        model.perform(.seek(seekPosition))
+                        self.seekPosition = nil
+                    }
+                    .labelsHidden()
+                    .accessibilityLabel("Playback position")
+                    .controlSize(.small)
+                    .disabled(model.commandInProgress)
+                    HStack {
+                        Text(timestamp(progress))
+                        Spacer()
+                        Text(timestamp(track.duration))
+                    }
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
                 }
-                .controlSize(.small)
-                .disabled(model.commandInProgress)
-                HStack {
-                    Text(timestamp(progress))
-                    Spacer()
-                    Text(timestamp(track.duration))
-                }
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
             }
-            HStack(spacing: 25) {
-                transport("Previous track", symbol: "backward.fill", command: .previous)
+            HStack(spacing: 23) {
+                transport("Previous track", symbol: "backward.end.fill", command: .previous)
                 transport(
                     track.isPlaying ? "Pause" : "Play",
                     symbol: track.isPlaying ? "pause.fill" : "play.fill",
                     command: .playPause,
                     prominent: true
                 )
-                transport("Next track", symbol: "forward.fill", command: .next)
+                transport("Next track", symbol: "forward.end.fill", command: .next)
             }
             .frame(maxWidth: .infinity)
             .disabled(model.commandInProgress)
@@ -104,10 +161,17 @@ struct FlyoutView: View {
             model.perform(command)
         } label: {
             Image(systemName: symbol)
-                .font(.system(size: prominent ? 18 : 14, weight: .semibold))
-                .frame(width: prominent ? 42 : 32, height: prominent ? 42 : 32)
+                .font(.system(size: prominent ? 17 : 13, weight: .semibold))
+                .foregroundStyle(prominent ? accent : .primary)
+                .frame(width: prominent ? 42 : 32, height: prominent ? 38 : 32)
                 .background {
-                    if prominent { Circle().fill(.primary.opacity(0.08)) }
+                    if prominent {
+                        RoundedRectangle(cornerRadius: 13)
+                            .fill(accent.opacity(0.13))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 13).strokeBorder(accent.opacity(0.46))
+                            }
+                    }
                 }
                 .contentShape(Rectangle())
         }
@@ -117,14 +181,16 @@ struct FlyoutView: View {
     }
 
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("Nothing playing").font(.title3.weight(.semibold))
-            Text(model.source.map { "Start playback in \($0.name)." } ?? "Start playback in Music or Spotify.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+        HStack(spacing: 14) {
+            ArtworkTile(artwork: nil, size: 58, accent: accent)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Nothing playing").font(.system(.title3, design: .serif).weight(.medium))
+                Text(model.source.map { "Start playback in \($0.name)." } ?? "Start playback in Music or Spotify.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 8)
     }
 
     private var accessRows: some View {
@@ -154,6 +220,10 @@ struct FlyoutView: View {
         }
     }
 
+    private func updateAccent(from artwork: NSImage?) {
+        artworkAccent = artwork.flatMap(CoverAccent.color(for:))
+    }
+
     private func volume(_ output: OutputVolume) -> some View {
         HStack(spacing: 10) {
             let muted = output.muted == true
@@ -172,6 +242,8 @@ struct FlyoutView: View {
                 Slider(value: Binding(get: { level }, set: model.setVolume), in: 0...1) {
                     Text("System output volume")
                 }
+                .labelsHidden()
+                .accessibilityLabel("System output volume")
                 .controlSize(.small)
                 Text(level, format: .percent.precision(.fractionLength(0)))
                     .font(.caption.monospacedDigit())
@@ -183,6 +255,13 @@ struct FlyoutView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 9))
+        .overlay {
+            RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.07))
+                .allowsHitTesting(false)
+        }
     }
 
     private func timestamp(_ seconds: Double) -> String {
@@ -192,26 +271,73 @@ struct FlyoutView: View {
     }
 }
 
-struct TrackHeader: View {
+private enum CoverAccent {
+    static func color(for image: NSImage) -> Color? {
+        guard let cover = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+
+        var rgba = [UInt8](repeating: 0, count: 4)
+        rgba.withUnsafeMutableBytes { pixel in
+            let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            guard let context = CGContext(data: pixel.baseAddress, width: 1, height: 1,
+                                          bitsPerComponent: 8, bytesPerRow: 4,
+                                          space: colorSpace, bitmapInfo: bitmapInfo) else { return }
+            context.interpolationQuality = .high
+            context.draw(cover, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        let alpha = CGFloat(rgba[3])
+        guard alpha > 0 else { return nil }
+        let color = NSColor(srgbRed: CGFloat(rgba[0]) / alpha, green: CGFloat(rgba[1]) / alpha,
+                            blue: CGFloat(rgba[2]) / alpha, alpha: 1)
+        guard color.saturationComponent >= 0.10 else { return nil }
+        return Color(
+            hue: Double(color.hueComponent),
+            saturation: Double(min(max(color.saturationComponent, 0.34), 0.54)),
+            brightness: 0.96
+        )
+    }
+}
+
+private struct ArtworkTile: View {
+    let artwork: NSImage?
+    let size: CGFloat
+    let accent: Color
+
+    var body: some View {
+        ZStack {
+            if let artwork {
+                Image(nsImage: artwork).resizable().scaledToFill()
+            } else {
+                LinearGradient(colors: [accent.opacity(0.25), accent.opacity(0.05)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                Circle()
+                    .strokeBorder(accent.opacity(0.20))
+                    .frame(width: size * 0.72, height: size * 0.72)
+                Circle()
+                    .strokeBorder(accent.opacity(0.32))
+                    .frame(width: size * 0.55, height: size * 0.55)
+                Image(systemName: "music.note")
+                    .font(.system(size: size * 0.25, weight: .medium))
+                    .foregroundStyle(accent)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 11))
+        .overlay {
+            RoundedRectangle(cornerRadius: 11).strokeBorder(.white.opacity(0.14))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct TrackHeader: View {
     let track: Track
     let artwork: NSImage?
     let artworkSize: CGFloat
 
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 9).fill(.primary.opacity(0.07))
-                if let artwork {
-                    Image(nsImage: artwork).resizable().scaledToFill()
-                } else {
-                    Image(systemName: "music.note")
-                        .font(.system(size: artworkSize * 0.34))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: artworkSize, height: artworkSize)
-            .clipShape(RoundedRectangle(cornerRadius: 9))
-            .accessibilityHidden(true)
+            ArtworkTile(artwork: artwork, size: artworkSize, accent: .secondary)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title).font(.headline)

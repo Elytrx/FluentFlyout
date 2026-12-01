@@ -17,7 +17,7 @@ Pass `debug` to the build script for a debug build. The script builds for your M
 2. Click the waveform in the menu bar, choose **Connect**, and allow the macOS Automation request.
 3. Use the options menu to select a player, show the current title in the menu bar, or turn off track-change flyouts.
 
-Automatic source selection prefers a playing app and retains the current source while it is playing. Opening the popover shows album art when available, an elapsed-time slider for seekable tracks, and playback controls. Track changes in the selected player show a brief flyout when the popover is closed. The volume controls act on the current macOS output device when that device exposes adjustable volume or mute.
+Automatic source selection prefers a playing app and retains the current source while it is playing. The dark glass player shows album art, picks up an accent from colorful covers, and includes playback and seek controls. Track changes in the selected player show a brief flyout when the popover is closed. The volume controls act on the current macOS output device when that device exposes adjustable volume or mute.
 
 To try the interface with sample tracks, quit FluentFlyout and run:
 
