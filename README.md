@@ -22,6 +22,8 @@ The UI seemingly blends in with Windows 11, providing you an uninterrupted, clea
 
 FluentFlyout features smooth animations, blends with your system's color themes and includes a suite of personalization settings while providing media controls, information and more in nice and modern looking popup flyouts.
 
+See [FluentFlyout for macOS](macOS/README.md) to build and try this fork's native menu bar app.
+
 <a href="https://apps.microsoft.com/detail/9n45nsm4tnbp?referrer=appbadge&cid=GitHub_README&mode=direct">
 	<img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200"/>
 </a>
