@@ -23,6 +23,9 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
     private var desktopPlayer: DesktopPlayer?
     private var libraryWindow: NSPanel?
     private var displayWindow: NSWindow?
+    private lazy var wallpaper = VisualizerWallpaper(model: model)
+    private var sessionActive = true
+    private var resumeWallpaperAudio = false
     private var banner: NSPanel?
     private var bannerDismissal: Task<Void, Never>?
     private var polling: Task<Void, Never>?
@@ -35,8 +38,12 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(stopVisualizer),
+            self, selector: #selector(suspendSession),
             name: NSWorkspace.sessionDidResignActiveNotification, object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(resumeSession),
+            name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil
         )
         popover.behavior = .transient
         popover.appearance = NSAppearance(named: .darkAqua)
@@ -55,6 +62,8 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
         model.resetDesktopPlayer = { [weak self] in self?.desktopPlayer?.reset() }
         model.showSpotifyLibrary = { [weak self] in self?.showSpotifyLibrary() }
         model.showNowPlayingDisplay = { [weak self] in self?.showNowPlayingDisplay() }
+        model.updateWallpaper = { [weak self] in self?.updateWallpaper() }
+        if model.liveWallpaper { updateWallpaper() }
 
         if defaults.bool(forKey: "desktopPlayerVisible") {
             playerPanel().show()
@@ -73,12 +82,43 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         NSWorkspace.shared.notificationCenter.removeObserver(self)
+        wallpaper.hide()
         model.visualizer.stop()
         polling?.cancel()
         bannerDismissal?.cancel()
     }
 
-    @objc private func stopVisualizer() { model.visualizer.stop() }
+    @objc private func suspendSession() {
+        guard sessionActive else { return }
+        sessionActive = false
+        resumeWallpaperAudio = model.liveWallpaper && model.wallpaperLayout.usesAudio &&
+            (model.visualizer.state == .listening || model.visualizer.state == .starting)
+        wallpaper.hide()
+        model.visualizer.stop()
+    }
+
+    @objc private func resumeSession() {
+        guard !sessionActive else { return }
+        sessionActive = true
+        if model.liveWallpaper {
+            wallpaper.show()
+            if resumeWallpaperAudio, model.wallpaperLayout.usesAudio { model.visualizer.start() }
+        }
+        resumeWallpaperAudio = false
+    }
+
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        if sessionActive, model.liveWallpaper { wallpaper.show() }
+    }
+
+    private func updateWallpaper() {
+        if sessionActive, model.liveWallpaper {
+            wallpaper.show()
+            if model.wallpaperLayout.usesAudio { model.visualizer.start() }
+        } else {
+            wallpaper.hide()
+        }
+    }
 
     @objc private func togglePopover() {
         if popover.isShown {

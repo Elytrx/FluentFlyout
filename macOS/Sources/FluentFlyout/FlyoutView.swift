@@ -51,7 +51,7 @@ struct FlyoutView: View {
             } else {
                 emptyState
             }
-            AudioVisualizerView(visualizer: model.visualizer, accent: accent)
+            AudioVisualizerView(visualizer: model.visualizer, colors: model.spectrumColors)
 
             accessRows
             if let error = model.playbackError {
@@ -115,6 +115,13 @@ struct FlyoutView: View {
             }
             Button("Spotify Library…") { model.showSpotifyLibrary?() }
             Button("Now Playing Display") { model.showNowPlayingDisplay?() }
+            Toggle("Live Visualizer Wallpaper", isOn: $model.liveWallpaper)
+            Picker("Wallpaper Layout", selection: $model.wallpaperLayout) {
+                ForEach(PlaybackLayout.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            Picker("Visualizer Colors", selection: $model.spectrumPalette) {
+                ForEach(SpectrumPalette.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
             Divider()
             Picker("Playback source", selection: $model.source) {
                 Text("Automatic").tag(nil as Player?)
@@ -299,30 +306,54 @@ struct FlyoutView: View {
     }
 }
 
-private enum CoverAccent {
+enum CoverAccent {
     static func color(for image: NSImage) -> Color? {
-        guard let cover = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
-              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-
-        var rgba = [UInt8](repeating: 0, count: 4)
-        rgba.withUnsafeMutableBytes { pixel in
-            let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-            guard let context = CGContext(data: pixel.baseAddress, width: 1, height: 1,
-                                          bitsPerComponent: 8, bytesPerRow: 4,
-                                          space: colorSpace, bitmapInfo: bitmapInfo) else { return }
-            context.interpolationQuality = .high
-            context.draw(cover, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        }
-        let alpha = CGFloat(rgba[3])
-        guard alpha > 0 else { return nil }
-        let color = NSColor(srgbRed: CGFloat(rgba[0]) / alpha, green: CGFloat(rgba[1]) / alpha,
-                            blue: CGFloat(rgba[2]) / alpha, alpha: 1)
-        guard color.saturationComponent >= 0.10 else { return nil }
+        guard let color = samples(image, size: 1).first, color.saturationComponent >= 0.10 else { return nil }
         return Color(
             hue: Double(color.hueComponent),
             saturation: Double(min(max(color.saturationComponent, 0.34), 0.54)),
             brightness: 0.96
         )
+    }
+
+    static func palette(for image: NSImage) -> [Color] {
+        let samples = samples(image, size: 16)
+        let colorful = samples.filter { $0.saturationComponent > 0.20 && $0.brightnessComponent > 0.16 }
+        let buckets = Dictionary(grouping: colorful) { Int($0.hueComponent * 12) % 12 }
+        let dominant = buckets.sorted {
+            $0.value.count == $1.value.count ? $0.key < $1.key : $0.value.count > $1.value.count
+        }.prefix(4)
+        if dominant.isEmpty {
+            return samples.isEmpty ? [] : [Color(white: 0.42), Color(white: 0.94), Color(white: 0.58)]
+        }
+        let colors = dominant.compactMap { bucket -> Color? in
+            guard let sample = bucket.value.max(by: { $0.saturationComponent < $1.saturationComponent })
+            else { return nil }
+            return Color(hue: sample.hueComponent, saturation: sample.saturationComponent,
+                         brightness: max(0.66, sample.brightnessComponent))
+        }
+        return colors.count == 1 ? [colors[0].opacity(0.58), colors[0], colors[0].opacity(0.72)] : colors
+    }
+
+    private static func samples(_ image: NSImage, size: Int) -> [NSColor] {
+        guard let cover = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return [] }
+
+        var rgba = [UInt8](repeating: 0, count: size * size * 4)
+        rgba.withUnsafeMutableBytes { pixel in
+            let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            guard let context = CGContext(data: pixel.baseAddress, width: size, height: size,
+                                          bitsPerComponent: 8, bytesPerRow: size * 4,
+                                          space: colorSpace, bitmapInfo: bitmapInfo) else { return }
+            context.interpolationQuality = .high
+            context.draw(cover, in: CGRect(x: 0, y: 0, width: size, height: size))
+        }
+        return stride(from: 0, to: rgba.count, by: 4).compactMap { index in
+            let alpha = CGFloat(rgba[index + 3])
+            guard alpha >= 32 else { return nil }
+            return NSColor(srgbRed: CGFloat(rgba[index]) / alpha, green: CGFloat(rgba[index + 1]) / alpha,
+                           blue: CGFloat(rgba[index + 2]) / alpha, alpha: 1)
+        }
     }
 }
 

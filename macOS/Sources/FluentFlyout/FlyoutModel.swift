@@ -6,7 +6,10 @@ final class FlyoutModel: ObservableObject {
     let visualizer: AudioVisualizer
     @Published private(set) var statuses: [Player: PlayerStatus] = [:]
     @Published private(set) var track: Track?
-    @Published private(set) var artwork: NSImage?
+    @Published private(set) var artwork: NSImage? {
+        didSet { albumPalette = artwork.map(CoverAccent.palette(for:)) ?? [] }
+    }
+    private var albumPalette: [Color] = []
     @Published private(set) var output: OutputVolume?
     @Published private(set) var connecting: Set<Player> = []
     @Published private(set) var commandInProgress = false
@@ -26,6 +29,39 @@ final class FlyoutModel: ObservableObject {
             updateMenuBar?()
         }
     }
+    @Published var liveWallpaper: Bool {
+        didSet {
+            defaults.set(liveWallpaper, forKey: "liveWallpaper")
+            updateWallpaper?()
+        }
+    }
+    @Published var spectrumPalette: SpectrumPalette {
+        didSet { defaults.set(spectrumPalette.rawValue, forKey: "spectrumPalette") }
+    }
+    @Published var wallpaperLayout: PlaybackLayout {
+        didSet {
+            defaults.set(wallpaperLayout.rawValue, forKey: "wallpaperLayout")
+            updateWallpaper?()
+        }
+    }
+    @Published var displayLayout: PlaybackLayout {
+        didSet { defaults.set(displayLayout.rawValue, forKey: "displayLayout") }
+    }
+
+    var spectrumColors: [Color] {
+        if spectrumPalette == .album, !albumPalette.isEmpty { return albumPalette }
+        guard spectrumPalette != .rainbow, let track else {
+            return [.orange, .yellow, .pink, .purple, .blue, .red]
+        }
+        // Use a stable seed so the same track keeps its palette across launches.
+        let identity = "\(track.key.player.rawValue):\(track.key.identifier):\(track.title)"
+        let seed = identity.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
+        let base = Double(seed) / Double(UInt32.max)
+        return [-0.18, -0.08, 0, 0.13, 0.27, 0.40].map { offset in
+            let hue = base + offset
+            return Color(hue: hue - floor(hue), saturation: 0.76, brightness: 0.99)
+        }
+    }
 
     var showTrackChange: (() -> Void)?
     var updateMenuBar: (() -> Void)?
@@ -33,6 +69,7 @@ final class FlyoutModel: ObservableObject {
     var resetDesktopPlayer: (() -> Void)?
     var showSpotifyLibrary: (() -> Void)?
     var showNowPlayingDisplay: (() -> Void)?
+    var updateWallpaper: (() -> Void)?
 
     private let media: any MediaProviding
     private let defaults: UserDefaults
@@ -45,10 +82,18 @@ final class FlyoutModel: ObservableObject {
         visualizer = AudioVisualizer(demo: demo)
         media = demo ? DemoMedia() : AppleEventMedia()
         defaults = demo ? UserDefaults(suiteName: "io.github.elytrx.fluentflyout.demo")! : .standard
-        defaults.register(defaults: ["announceTracks": true, "showMenuBarTitle": false])
+        defaults.register(defaults: ["announceTracks": true, "showMenuBarTitle": false,
+                                     "trackSpectrumColors": true])
         source = defaults.string(forKey: "source").flatMap(Player.init(rawValue:))
         announceTracks = defaults.bool(forKey: "announceTracks")
         showMenuBarTitle = defaults.bool(forKey: "showMenuBarTitle")
+        liveWallpaper = defaults.bool(forKey: "liveWallpaper")
+        spectrumPalette = defaults.string(forKey: "spectrumPalette").flatMap(SpectrumPalette.init(rawValue:))
+            ?? (defaults.bool(forKey: "trackSpectrumColors") ? .track : .rainbow)
+        wallpaperLayout = defaults.string(forKey: "wallpaperLayout").flatMap(PlaybackLayout.init(rawValue:))
+            ?? .spectrum
+        displayLayout = defaults.string(forKey: "displayLayout").flatMap(PlaybackLayout.init(rawValue:))
+            ?? .spectrum
     }
 
     func refresh() async {

@@ -25,13 +25,15 @@ Choose **Desktop Player** from the waveform menu’s **…** menu. Drag the wind
 
 ## Now Playing Display
 
-Choose **Now Playing Display** from **…** for a full-screen view with album artwork, a visualizer, and a playback bar at the bottom. Press **Escape** to close it. This display runs in the unlocked desktop session. The secure macOS Lock Screen is managed by Apple’s login window and has no public interface for this custom widget. [Apple’s Lock Screen settings](https://support.apple.com/guide/mac-help/mh11784/mac)
+Choose **Now Playing Display** from **…**. Its **Layout** selector offers **Spectrum**, **Album Cover & Edges**, and **Spinning Vinyl**. The waveform button starts or stops the spectrum in the first two layouts. The vinyl record spins during playback and respects Reduce Motion. Press **Escape** to close the display. This display runs in the unlocked desktop session. The secure macOS Lock Screen is managed by Apple’s login window and has no public interface for this custom widget. [Apple’s Lock Screen settings](https://support.apple.com/guide/mac-help/mh11784/mac)
 
 ## Sound visualizer
 
-Click the waveform button beside the bars in the Desktop Player, menu bar popover, or Now Playing Display to start or stop the shared visualizer. Allow screen and system audio recording when macOS asks. If macOS asks you to reopen FluentFlyout, reopen it and click the waveform again.
+Click the slim spectrum strip in the Desktop Player or menu bar popover to start or stop the shared visualizer. Allow screen and system audio recording when macOS asks. If macOS asks you to reopen FluentFlyout, reopen it and click the strip again. In **… → Visualizer Colors**, choose **Album Cover** to sample colors from the artwork, **Track Colors** for a stable color palette per song, or **Rainbow** for a fixed palette. If artwork is unavailable, **Album Cover** uses track colors until it loads.
 
-The visualizer reads audio playing on your Mac, including Spotify Free, and processes it locally in memory. It takes no screenshots, uses no microphone, and saves no audio. This works independently of the Spotify Library’s developer sign-in. Demo mode uses a synthetic tone to show the spectrum without requesting audio access.
+The visualizer reads audio playing on your Mac, including Spotify Free, and processes it locally in memory. It takes no screenshots, uses no microphone, and saves no audio. This works independently of the Spotify Library’s developer sign-in. Demo mode animates the spectrum without requesting audio access.
+
+Enable **Live Visualizer Wallpaper** from **…** to show the current song on your desktop while FluentFlyout runs. Use **Wallpaper Layout** to select a spectrum, album cover with bars along all four edges, or spinning vinyl. The wallpaper and Now Playing remember their layouts independently. The wallpaper sits behind your windows and desktop icons and leaves your macOS wallpaper settings intact. Turn it off or quit FluentFlyout to reveal your regular wallpaper. To show the song title and cover, connect Music or Spotify in the menu bar widget.
 
 ## Spotify Library
 
