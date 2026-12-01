@@ -6,7 +6,7 @@ struct NowPlayingDisplay: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let coverSize = min(720, max(90, min(geometry.size.width * 0.64, geometry.size.height - 190)))
+            let coverSize = min(720, max(90, min(geometry.size.width * 0.64, geometry.size.height - 260)))
             VStack(spacing: 12) {
                 HStack {
                     Label("Now Playing", systemImage: "waveform")
@@ -24,7 +24,10 @@ struct NowPlayingDisplay: View {
                 Spacer(minLength: 0)
                 ArtworkTile(artwork: model.artwork, size: coverSize, accent: .mint)
                 Spacer(minLength: 0)
-                playbackBar
+                VStack(spacing: 10) {
+                    AudioVisualizerView(visualizer: model.visualizer, accent: .mint, height: 42)
+                    playbackBar
+                }
             }
             .padding(26)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

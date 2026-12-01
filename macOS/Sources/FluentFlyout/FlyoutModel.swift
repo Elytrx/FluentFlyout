@@ -3,6 +3,7 @@ import SwiftUI
 
 @MainActor
 final class FlyoutModel: ObservableObject {
+    let visualizer: AudioVisualizer
     @Published private(set) var statuses: [Player: PlayerStatus] = [:]
     @Published private(set) var track: Track?
     @Published private(set) var artwork: NSImage?
@@ -41,6 +42,7 @@ final class FlyoutModel: ObservableObject {
 
     init(demo: Bool) {
         self.demo = demo
+        visualizer = AudioVisualizer(demo: demo)
         media = demo ? DemoMedia() : AppleEventMedia()
         defaults = demo ? UserDefaults(suiteName: "io.github.elytrx.fluentflyout.demo")! : .standard
         defaults.register(defaults: ["announceTracks": true, "showMenuBarTitle": false])

@@ -37,6 +37,8 @@
     <true/>
     <key>NSAppleEventsUsageDescription</key>
     <string>FluentFlyout reads the current track and plays your selections in Music and Spotify when you connect them.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>FluentFlyout uses system audio to animate the sound visualizer.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

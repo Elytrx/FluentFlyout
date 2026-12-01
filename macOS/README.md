@@ -25,7 +25,13 @@ Choose **Desktop Player** from the waveform menu’s **…** menu. Drag the wind
 
 ## Now Playing Display
 
-Choose **Now Playing Display** from **…** for a full-screen view with album artwork and a playback bar at the bottom. Press **Escape** to close it. This display runs in the unlocked desktop session. The secure macOS Lock Screen is managed by Apple’s login window and has no public interface for this custom widget. [Apple’s Lock Screen settings](https://support.apple.com/guide/mac-help/mh11784/mac)
+Choose **Now Playing Display** from **…** for a full-screen view with album artwork, a visualizer, and a playback bar at the bottom. Press **Escape** to close it. This display runs in the unlocked desktop session. The secure macOS Lock Screen is managed by Apple’s login window and has no public interface for this custom widget. [Apple’s Lock Screen settings](https://support.apple.com/guide/mac-help/mh11784/mac)
+
+## Sound visualizer
+
+Click the waveform button beside the bars in the Desktop Player, menu bar popover, or Now Playing Display to start or stop the shared visualizer. Allow screen and system audio recording when macOS asks. If macOS asks you to reopen FluentFlyout, reopen it and click the waveform again.
+
+The visualizer reads audio playing on your Mac, including Spotify Free, and processes it locally in memory. It takes no screenshots, uses no microphone, and saves no audio. This works independently of the Spotify Library’s developer sign-in. Demo mode uses a synthetic tone to show the spectrum without requesting audio access.
 
 ## Spotify Library
 

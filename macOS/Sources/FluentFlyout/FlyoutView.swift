@@ -51,6 +51,7 @@ struct FlyoutView: View {
             } else {
                 emptyState
             }
+            AudioVisualizerView(visualizer: model.visualizer, accent: accent)
 
             accessRows
             if let error = model.playbackError {

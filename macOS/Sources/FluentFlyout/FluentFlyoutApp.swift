@@ -34,6 +34,10 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(stopVisualizer),
+            name: NSWorkspace.sessionDidResignActiveNotification, object: nil
+        )
         popover.behavior = .transient
         popover.appearance = NSAppearance(named: .darkAqua)
         popover.contentViewController = NSHostingController(rootView: FlyoutView(model: model))
@@ -68,9 +72,13 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        model.visualizer.stop()
         polling?.cancel()
         bannerDismissal?.cancel()
     }
+
+    @objc private func stopVisualizer() { model.visualizer.stop() }
 
     @objc private func togglePopover() {
         if popover.isShown {
