@@ -28,6 +28,10 @@ final class FlyoutModel: ObservableObject {
 
     var showTrackChange: (() -> Void)?
     var updateMenuBar: (() -> Void)?
+    var toggleDesktopPlayer: (() -> Void)?
+    var resetDesktopPlayer: (() -> Void)?
+    var showSpotifyLibrary: (() -> Void)?
+    var showNowPlayingDisplay: (() -> Void)?
 
     private let media: any MediaProviding
     private let defaults: UserDefaults

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct FlyoutView: View {
     @ObservedObject var model: FlyoutModel
+    var desktop = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var seekPosition: Double?
     @State private var artworkAccent: Color?
@@ -9,7 +10,31 @@ struct FlyoutView: View {
     private var accent: Color { artworkAccent ?? Color(red: 0.56, green: 0.84, blue: 0.81) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
+        Group {
+            if desktop {
+                GeometryReader { geometry in
+                    let artworkSize = min(210, max(58, min(geometry.size.width * 0.34, geometry.size.height * 0.31)))
+                    ScrollView {
+                        content(artworkSize: artworkSize)
+                            .frame(minHeight: geometry.size.height, alignment: .center)
+                    }
+                }
+            } else {
+                content(artworkSize: 82)
+                    .frame(width: 354)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .background { backdrop }
+        .environment(\.colorScheme, .dark)
+        .tint(accent)
+        .onAppear { updateAccent(from: model.artwork) }
+        .onChange(of: model.artwork) { updateAccent(from: $0) }
+        .onChange(of: model.track?.key) { _ in seekPosition = nil }
+    }
+
+    private func content(artworkSize: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: desktop ? 11 : 15) {
             HStack {
                 Label("Now Playing", systemImage: "waveform")
                     .font(.system(size: 11, weight: .semibold))
@@ -21,7 +46,7 @@ struct FlyoutView: View {
             }
 
             if let track = model.track {
-                trackDetails(track)
+                trackDetails(track, artworkSize: artworkSize)
                 playback(for: track)
             } else {
                 emptyState
@@ -36,14 +61,6 @@ struct FlyoutView: View {
             }
         }
         .padding(17)
-        .frame(width: 354)
-        .fixedSize(horizontal: false, vertical: true)
-        .background { backdrop }
-        .environment(\.colorScheme, .dark)
-        .tint(accent)
-        .onAppear { updateAccent(from: model.artwork) }
-        .onChange(of: model.artwork) { updateAccent(from: $0) }
-        .onChange(of: model.track?.key) { _ in seekPosition = nil }
     }
 
     private var backdrop: some View {
@@ -61,13 +78,14 @@ struct FlyoutView: View {
         .accessibilityHidden(true)
     }
 
-    private func trackDetails(_ track: Track) -> some View {
+    private func trackDetails(_ track: Track, artworkSize: CGFloat) -> some View {
         HStack(spacing: 14) {
-            ArtworkTile(artwork: model.artwork, size: 82, accent: accent)
+            ArtworkTile(artwork: model.artwork, size: artworkSize, accent: accent)
                 .shadow(color: .black.opacity(0.40), radius: 7, y: 4)
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
-                    .font(.system(size: 25, weight: .medium, design: .serif))
+                    .font(.system(size: desktop ? min(44, max(19, artworkSize * 0.30)) : 25,
+                                  weight: .medium, design: .serif))
                     .lineLimit(2)
                     .truncationMode(.tail)
                 if !track.artist.isEmpty {
@@ -88,6 +106,15 @@ struct FlyoutView: View {
 
     private var options: some View {
         Menu {
+            if desktop {
+                Button("Hide Desktop Player") { model.toggleDesktopPlayer?() }
+                Button("Reset Player Size & Position") { model.resetDesktopPlayer?() }
+            } else {
+                Button("Desktop Player") { model.toggleDesktopPlayer?() }
+            }
+            Button("Spotify Library…") { model.showSpotifyLibrary?() }
+            Button("Now Playing Display") { model.showNowPlayingDisplay?() }
+            Divider()
             Picker("Playback source", selection: $model.source) {
                 Text("Automatic").tag(nil as Player?)
                 ForEach(Player.allCases) { player in
@@ -298,7 +325,7 @@ private enum CoverAccent {
     }
 }
 
-private struct ArtworkTile: View {
+struct ArtworkTile: View {
     let artwork: NSImage?
     let size: CGFloat
     let accent: Color

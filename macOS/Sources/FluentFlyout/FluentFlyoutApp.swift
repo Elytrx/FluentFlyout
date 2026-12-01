@@ -17,8 +17,12 @@ struct FluentFlyoutApp {
 private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
     private let model: FlyoutModel
     private let demo: Bool
+    private let defaults: UserDefaults
     private let popover = NSPopover()
     private var statusItem: NSStatusItem?
+    private var desktopPlayer: DesktopPlayer?
+    private var libraryWindow: NSPanel?
+    private var displayWindow: NSWindow?
     private var banner: NSPanel?
     private var bannerDismissal: Task<Void, Never>?
     private var polling: Task<Void, Never>?
@@ -26,6 +30,7 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
     init(demo: Bool) {
         self.demo = demo
         model = FlyoutModel(demo: demo)
+        defaults = demo ? UserDefaults(suiteName: "io.github.elytrx.fluentflyout.demo")! : .standard
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -42,6 +47,14 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
         }
         model.updateMenuBar = { [weak self] in self?.updateMenuBar() }
         model.showTrackChange = { [weak self] in self?.showTrackChange() }
+        model.toggleDesktopPlayer = { [weak self] in self?.toggleDesktopPlayer() }
+        model.resetDesktopPlayer = { [weak self] in self?.desktopPlayer?.reset() }
+        model.showSpotifyLibrary = { [weak self] in self?.showSpotifyLibrary() }
+        model.showNowPlayingDisplay = { [weak self] in self?.showNowPlayingDisplay() }
+
+        if defaults.bool(forKey: "desktopPlayerVisible") {
+            playerPanel().show()
+        }
 
         polling = Task { [weak self] in
             await self?.model.refresh()
@@ -77,8 +90,72 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
         button.toolTip = track.map { "\($0.title) · \($0.key.player.name)" } ?? "FluentFlyout"
     }
 
+    private func playerPanel() -> DesktopPlayer {
+        if let desktopPlayer { return desktopPlayer }
+        let player = DesktopPlayer(model: model, defaults: defaults)
+        desktopPlayer = player
+        return player
+    }
+
+    private func toggleDesktopPlayer() {
+        popover.performClose(nil)
+        dismissBanner()
+        playerPanel().toggle()
+    }
+
+    private func showSpotifyLibrary() {
+        popover.performClose(nil)
+        if let libraryWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            libraryWindow.makeKeyAndOrderFront(nil)
+            return
+        }
+        let library = SpotifyLibrary(model: model, demo: demo)
+        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 465, height: 500),
+                             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.title = "Spotify Library"
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentViewController = NSHostingController(rootView: SpotifyLibraryView(library: library, demo: demo))
+        window.isReleasedWhenClosed = false
+        window.contentMinSize = NSSize(width: 420, height: 320)
+        window.hidesOnDeactivate = false
+        window.level = .floating
+        window.center()
+        library.window = window
+        libraryWindow = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func showNowPlayingDisplay() {
+        popover.performClose(nil)
+        if let displayWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            displayWindow.makeKeyAndOrderFront(nil)
+            if !displayWindow.styleMask.contains(.fullScreen) { displayWindow.toggleFullScreen(nil) }
+            return
+        }
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
+        let bounds = screen?.visibleFrame.insetBy(dx: 20, dy: 20) ?? NSRect(x: 0, y: 0, width: 820, height: 600)
+        let window = NSWindow(contentRect: bounds, styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.title = "Now Playing Display"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = .fullScreenPrimary
+        let content = NSHostingController(rootView: NowPlayingDisplay(model: model) { [weak window] in window?.close() })
+        content.sizingOptions = []
+        window.contentViewController = content
+        displayWindow = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.toggleFullScreen(nil)
+    }
+
     private func showTrackChange() {
-        guard !popover.isShown,
+        guard !popover.isShown, desktopPlayer?.isVisible != true, displayWindow?.isVisible != true,
               let track = model.track,
               let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
         else { return }

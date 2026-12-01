@@ -38,6 +38,34 @@ struct AppleEventMedia: MediaProviding {
             try? Session(track.player)?.readCover(for: track)
         }.value
     }
+
+    @MainActor
+    func playSpotifyTrack(_ uri: String, context: String?) async throws {
+        let identifier = Player.spotify.bundleIdentifier
+        if NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty {
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else {
+                throw SpotifyLibraryError.spotifyMissing
+            }
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = false
+            do {
+                _ = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+            } catch {
+                throw SpotifyLibraryError.playerUnavailable
+            }
+        }
+        try await Task.detached {
+            guard let session = Session(.spotify) else { throw SpotifyLibraryError.playerUnavailable }
+            guard session.permission(prompt: true, suite: "spfy", event: "PCtx") == noErr else {
+                throw SpotifyLibraryError.automationDenied
+            }
+            do {
+                try session.playSpotifyTrack(uri, context: context)
+            } catch {
+                throw SpotifyLibraryError.playerUnavailable
+            }
+        }.value
+    }
 }
 
 private struct Session {
@@ -55,8 +83,8 @@ private struct Session {
         self.target = Descriptor(processIdentifier: running.processIdentifier)
     }
 
-    func permission(prompt: Bool) -> OSStatus {
-        AEDeterminePermissionToAutomateTarget(target.aeDesc, code("core"), code("getd"), prompt)
+    func permission(prompt: Bool, suite: String = "core", event: String = "getd") -> OSStatus {
+        AEDeterminePermissionToAutomateTarget(target.aeDesc, code(suite), code(event), prompt)
     }
 
     func readTrack() throws -> Track? {
@@ -97,6 +125,10 @@ private struct Session {
         }
     }
 
+    func playSpotifyTrack(_ uri: String, context: String?) throws {
+        _ = try send("spfy", "PCtx", object: .init(string: uri), context: context, timeout: 8)
+    }
+
     func readCover(for track: Track.Key) throws -> Cover? {
         guard try trackIdentifier() == track.identifier else { return nil }
         let cover: Cover
@@ -123,7 +155,8 @@ private struct Session {
     }
 
     private func send(
-        _ suite: String, _ command: String, object: Descriptor? = nil, value: Descriptor? = nil
+        _ suite: String, _ command: String, object: Descriptor? = nil, value: Descriptor? = nil,
+        context: String? = nil, timeout: TimeInterval = 1
     ) throws -> Descriptor? {
         let event = Descriptor(
             eventClass: code(suite), eventID: code(command), targetDescriptor: target,
@@ -135,8 +168,11 @@ private struct Session {
         if let value {
             event.setParam(value, forKeyword: AEKeyword(keyAEData))
         }
+        if let context {
+            event.setParam(.init(string: context), forKeyword: code("cotx"))
+        }
         let noPrompt = NSAppleEventDescriptor.SendOptions(rawValue: UInt(kAEDoNotPromptForUserConsent))
-        let reply = try event.sendEvent(options: [.waitForReply, .neverInteract, noPrompt], timeout: 1)
+        let reply = try event.sendEvent(options: [.waitForReply, .neverInteract, noPrompt], timeout: timeout)
         if let error = reply.paramDescriptor(forKeyword: AEKeyword(keyErrorNumber))?.int32Value, error != 0 {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(error))
         }

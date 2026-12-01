@@ -19,19 +19,38 @@ Pass `debug` to the build script for a debug build. The script builds for your M
 
 Automatic source selection prefers a playing app and retains the current source while it is playing. The dark glass player shows album art, picks up an accent from colorful covers, and includes playback and seek controls. Track changes in the selected player show a brief flyout when the popover is closed. The volume controls act on the current macOS output device when that device exposes adjustable volume or mute.
 
+## Desktop Player
+
+Choose **Desktop Player** from the waveform menu’s **…** menu. Drag the window by its title bar and resize it from any edge or corner. FluentFlyout saves the frame locally and keeps the widget within an available screen on reopening. Choose **Reset Player Size & Position** from the desktop player’s **…** menu to return it to the default position and size.
+
+## Now Playing Display
+
+Choose **Now Playing Display** from **…** for a full-screen view with album artwork and a playback bar at the bottom. Press **Escape** to close it. This display runs in the unlocked desktop session. The secure macOS Lock Screen is managed by Apple’s login window and has no public interface for this custom widget. [Apple’s Lock Screen settings](https://support.apple.com/guide/mac-help/mh11784/mac)
+
+## Spotify Library
+
+1. Open the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and create a personal Web API app. Spotify requires Premium for the owner of a Development Mode app. If you use someone else’s developer app, its owner must allow your Spotify account.
+2. In the developer app settings, add `io.github.elytrx.fluentflyout://spotify/callback` as an exact redirect URI.
+3. Open **Spotify Library…** from FluentFlyout’s **…** menu, paste the developer app’s **Client ID**, and choose **Connect with Spotify**. Sign in and approve the requested read access in your browser.
+4. Browse **Playlists**, **Liked Songs**, or search by song or artist. Use a track’s play button to start it in the Spotify desktop app. The first play may require macOS Automation permission. Play a playlist track to start playback in that playlist’s context.
+
+The library uses Spotify’s authorization code flow with PKCE and stores the refresh credential in your macOS Keychain. You can remove the local credential using **Disconnect Spotify**. Spotify returns your playlist list but restricts track browsing to playlists you own or collaborate on. [Spotify developer access](https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security) · [Spotify playlist item access](https://developer.spotify.com/documentation/web-api/reference/get-playlists-items)
+
+## Demo mode
+
 To try the interface with sample tracks, quit FluentFlyout and run:
 
 ```sh
 open macOS/.build/FluentFlyout.app --args --demo
 ```
 
-Demo mode opens the popover on launch and skips Automation and system volume access. Use it to check play/pause, previous/next, and seeking without a music app.
+Demo mode opens the popover on launch and skips Automation and system volume access. It includes sample playlists and songs in the Spotify Library and sends no Spotify requests.
 
 ## Port scope
 
 | Windows feature | macOS implementation |
 | --- | --- |
-| Media flyout and taskbar widget | Menu bar popover with an optional track title |
+| Media flyout and taskbar widget | Menu bar popover and resizable floating desktop player |
 | Playback controls and metadata | Apple Events for the Music and Spotify desktop apps |
 | Track flyout | Native floating panel after the selected player's track changes |
 | System volume | Core Audio controls for the default output |
