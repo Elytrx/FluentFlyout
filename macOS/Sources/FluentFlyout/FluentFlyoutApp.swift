@@ -14,7 +14,7 @@ struct FluentFlyoutApp {
 }
 
 @MainActor
-private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
+private final class FlyoutDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let model: FlyoutModel
     private let demo: Bool
     private let defaults: UserDefaults
@@ -25,7 +25,7 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
     private var displayWindow: NSWindow?
     private lazy var wallpaper = VisualizerWallpaper(model: model)
     private var sessionActive = true
-    private var resumeWallpaperAudio = false
+    private var resumeAudio = false
     private var banner: NSPanel?
     private var bannerDismissal: Task<Void, Never>?
     private var polling: Task<Void, Never>?
@@ -58,26 +58,40 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
         }
         model.updateMenuBar = { [weak self] in self?.updateMenuBar() }
         model.showTrackChange = { [weak self] in self?.showTrackChange() }
-        model.toggleDesktopPlayer = { [weak self] in self?.toggleDesktopPlayer() }
-        model.resetDesktopPlayer = { [weak self] in self?.desktopPlayer?.reset() }
+        model.updateDesktopPlayer = { [weak self] in self?.updateDesktopPlayer() }
+        model.resetDesktopPlayer = { [weak self] in self?.playerPanel().reset() }
+        model.resizeDesktopPlayer = { [weak self] width in self?.playerPanel().resize(width: width) }
         model.showSpotifyLibrary = { [weak self] in self?.showSpotifyLibrary() }
         model.showNowPlayingDisplay = { [weak self] in self?.showNowPlayingDisplay() }
         model.updateWallpaper = { [weak self] in self?.updateWallpaper() }
+        model.updateArtworkEffects = { [weak self] in self?.startAudioForVisibleLayouts() }
         if model.liveWallpaper { updateWallpaper() }
 
-        if defaults.bool(forKey: "desktopPlayerVisible") {
-            playerPanel().show()
+        updateDesktopPlayer()
+        configureApplicationMenu()
+        if model.openNowPlayingOnLaunch {
+            showNowPlayingDisplay()
+        } else if demo {
+            togglePopover()
         }
 
         polling = Task { [weak self] in
             await self?.model.refresh()
-            if self?.demo == true { self?.togglePopover() }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
                 guard !Task.isCancelled, let self else { return }
                 await self.model.refresh()
             }
         }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if model.openNowPlayingOnLaunch {
+            showNowPlayingDisplay()
+        } else if !popover.isShown {
+            togglePopover()
+        }
+        return false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -91,8 +105,7 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
     @objc private func suspendSession() {
         guard sessionActive else { return }
         sessionActive = false
-        resumeWallpaperAudio = model.liveWallpaper && model.wallpaperLayout.usesAudio &&
-            (model.visualizer.state == .listening || model.visualizer.state == .starting)
+        resumeAudio = model.visualizer.state == .listening || model.visualizer.state == .starting
         wallpaper.hide()
         model.visualizer.stop()
     }
@@ -102,9 +115,9 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
         sessionActive = true
         if model.liveWallpaper {
             wallpaper.show()
-            if resumeWallpaperAudio, model.wallpaperLayout.usesAudio { model.visualizer.start() }
         }
-        resumeWallpaperAudio = false
+        if resumeAudio { model.visualizer.start() }
+        resumeAudio = false
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
@@ -114,7 +127,7 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
     private func updateWallpaper() {
         if sessionActive, model.liveWallpaper {
             wallpaper.show()
-            if model.wallpaperLayout.usesAudio { model.visualizer.start() }
+            if model.wallpaperNeedsAudio { model.visualizer.start() }
         } else {
             wallpaper.hide()
         }
@@ -145,10 +158,23 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
         return player
     }
 
-    private func toggleDesktopPlayer() {
-        popover.performClose(nil)
-        dismissBanner()
-        playerPanel().toggle()
+    private func updateDesktopPlayer() {
+        if model.desktopPlayerVisible {
+            dismissBanner()
+            playerPanel().show()
+            if sessionActive, model.desktopNeedsAudio { model.visualizer.start() }
+        } else {
+            desktopPlayer?.hide()
+        }
+    }
+
+    private func startAudioForVisibleLayouts() {
+        guard sessionActive else { return }
+        if (model.liveWallpaper && model.wallpaperNeedsAudio) ||
+            (model.desktopPlayerVisible && model.desktopNeedsAudio) ||
+            (displayWindow?.isVisible == true && model.usesAudio(model.displayLayout)) {
+            model.visualizer.start()
+        }
     }
 
     private func showSpotifyLibrary() {
@@ -177,10 +203,11 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
 
     private func showNowPlayingDisplay() {
         popover.performClose(nil)
+        dismissBanner()
+        NSApp.setActivationPolicy(.regular)
         if let displayWindow {
             NSApp.activate(ignoringOtherApps: true)
             displayWindow.makeKeyAndOrderFront(nil)
-            if !displayWindow.styleMask.contains(.fullScreen) { displayWindow.toggleFullScreen(nil) }
             return
         }
         let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
@@ -193,6 +220,8 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
         window.appearance = NSAppearance(named: .darkAqua)
         window.isReleasedWhenClosed = false
         window.collectionBehavior = .fullScreenPrimary
+        window.contentMinSize = NSSize(width: 580, height: 420)
+        window.delegate = self
         let content = NSHostingController(rootView: NowPlayingDisplay(model: model) { [weak window] in window?.close() })
         content.sizingOptions = []
         window.contentViewController = content
@@ -200,6 +229,26 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.toggleFullScreen(nil)
+        if sessionActive, model.usesAudio(model.displayLayout) { model.visualizer.start() }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === displayWindow else { return }
+        displayWindow = nil
+        DispatchQueue.main.async { [weak self] in
+            if self?.displayWindow == nil { NSApp.setActivationPolicy(.accessory) }
+        }
+    }
+
+    private func configureApplicationMenu() {
+        let mainMenu = NSMenu()
+        let applicationItem = NSMenuItem()
+        mainMenu.addItem(applicationItem)
+        let applicationMenu = NSMenu(title: "FluentFlyout")
+        applicationMenu.addItem(withTitle: "Quit FluentFlyout", action: #selector(NSApplication.terminate(_:)),
+                                keyEquivalent: "q")
+        applicationItem.submenu = applicationMenu
+        NSApp.mainMenu = mainMenu
     }
 
     private func showTrackChange() {

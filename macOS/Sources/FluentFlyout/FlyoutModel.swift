@@ -6,10 +6,11 @@ final class FlyoutModel: ObservableObject {
     let visualizer: AudioVisualizer
     @Published private(set) var statuses: [Player: PlayerStatus] = [:]
     @Published private(set) var track: Track?
+    private var trackPositionUpdatedAt = Date.now
     @Published private(set) var artwork: NSImage? {
         didSet { albumPalette = artwork.map(CoverAccent.palette(for:)) ?? [] }
     }
-    private var albumPalette: [Color] = []
+    private(set) var albumPalette: [Color] = []
     @Published private(set) var output: OutputVolume?
     @Published private(set) var connecting: Set<Player> = []
     @Published private(set) var commandInProgress = false
@@ -47,12 +48,114 @@ final class FlyoutModel: ObservableObject {
     @Published var displayLayout: PlaybackLayout {
         didSet { defaults.set(displayLayout.rawValue, forKey: "displayLayout") }
     }
+    @Published var openNowPlayingOnLaunch: Bool {
+        didSet { defaults.set(openNowPlayingOnLaunch, forKey: "openNowPlayingOnLaunch") }
+    }
+    @Published var lyricsMode: LyricsMode {
+        didSet { defaults.set(lyricsMode.rawValue, forKey: "lyricsMode") }
+    }
+    @Published var lyricsSide: LyricsSide {
+        didSet { defaults.set(lyricsSide.rawValue, forKey: "lyricsSide") }
+    }
+    @Published var albumEffect: ArtworkEffect {
+        didSet {
+            defaults.set(albumEffect.rawValue, forKey: "albumEffect")
+            updateArtworkEffects?()
+        }
+    }
+    @Published var vinylEffect: ArtworkEffect {
+        didSet {
+            defaults.set(vinylEffect.rawValue, forKey: "vinylEffect")
+            updateArtworkEffects?()
+        }
+    }
+    @Published var wallpaperStyle: WallpaperStyle {
+        didSet { defaults.set(wallpaperStyle.rawValue, forKey: "wallpaperStyle") }
+    }
+    @Published var wallpaperMatchesSong: Bool {
+        didSet { defaults.set(wallpaperMatchesSong, forKey: "wallpaperMatchesSong") }
+    }
+    @Published var wallpaperReactsToBeat: Bool {
+        didSet {
+            defaults.set(wallpaperReactsToBeat, forKey: "wallpaperReactsToBeat")
+            updateArtworkEffects?()
+        }
+    }
+    @Published var wallpaperShowsArtwork: Bool {
+        didSet {
+            defaults.set(wallpaperShowsArtwork, forKey: "wallpaperShowsArtwork")
+            updateArtworkEffects?()
+        }
+    }
+    @Published var wallpaperPrimary: String? {
+        didSet { defaults.set(wallpaperPrimary, forKey: "wallpaperPrimary") }
+    }
+    @Published var wallpaperSecondary: String? {
+        didSet { defaults.set(wallpaperSecondary, forKey: "wallpaperSecondary") }
+    }
+    @Published var desktopShowsWallpaper: Bool {
+        didSet {
+            defaults.set(desktopShowsWallpaper, forKey: "desktopShowsWallpaper")
+            updateArtworkEffects?()
+        }
+    }
+    @Published var desktopWallpaperStyle: WallpaperStyle {
+        didSet { defaults.set(desktopWallpaperStyle.rawValue, forKey: "desktopWallpaperStyle") }
+    }
+    @Published var desktopShadowStrength: Double {
+        didSet { defaults.set(desktopShadowStrength, forKey: "desktopShadowStrength") }
+    }
+    @Published var desktopShadowBlur: Double {
+        didSet { defaults.set(desktopShadowBlur, forKey: "desktopShadowBlur") }
+    }
+    @Published var playbackTypeface: String {
+        didSet { defaults.set(playbackTypeface, forKey: "playbackTypeface") }
+    }
+    @Published var desktopPlayerVisible: Bool {
+        didSet {
+            defaults.set(desktopPlayerVisible, forKey: "desktopPlayerVisible")
+            updateDesktopPlayer?()
+        }
+    }
+    @Published var desktopLayout: DesktopLayout {
+        didSet {
+            defaults.set(desktopLayout.rawValue, forKey: "desktopLayout")
+            updateDesktopPlayer?()
+        }
+    }
+    @Published private(set) var desktopPlayerWidth: CGFloat
+    let lyricsCatalog = LyricsCatalog()
+
+    func usesAudio(_ layout: PlaybackLayout) -> Bool {
+        switch layout {
+        case .spectrum: return true
+        case .artwork: return albumEffect == .spectrum
+        case .vinyl: return vinylEffect == .spectrum
+        }
+    }
+
+    var wallpaperNeedsAudio: Bool {
+        wallpaperReactsToBeat || ((wallpaperShowsArtwork || wallpaperLayout == .spectrum) && usesAudio(wallpaperLayout))
+    }
+
+    var desktopNeedsAudio: Bool {
+        usesAudio(desktopLayout.playbackLayout) || (desktopShowsWallpaper && wallpaperReactsToBeat)
+    }
+
+    var wallpaperSongColors: [Color] {
+        if !albumPalette.isEmpty { return albumPalette }
+        return trackColors
+    }
 
     var spectrumColors: [Color] {
         if spectrumPalette == .album, !albumPalette.isEmpty { return albumPalette }
-        guard spectrumPalette != .rainbow, let track else {
-            return [.orange, .yellow, .pink, .purple, .blue, .red]
-        }
+        let rainbow: [Color] = [.orange, .yellow, .pink, .purple, .blue, .red]
+        let colors = trackColors
+        return spectrumPalette == .rainbow || colors.isEmpty ? rainbow : colors
+    }
+
+    private var trackColors: [Color] {
+        guard let track else { return [] }
         // Use a stable seed so the same track keeps its palette across launches.
         let identity = "\(track.key.player.rawValue):\(track.key.identifier):\(track.title)"
         let seed = identity.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
@@ -63,13 +166,32 @@ final class FlyoutModel: ObservableObject {
         }
     }
 
+    func playbackProgress(at date: Date) -> Double {
+        guard let track, track.duration.isFinite, track.duration > 0 else { return 0 }
+        return min(1, playbackPosition(at: date) / track.duration)
+    }
+
+    func playbackPosition(at date: Date) -> TimeInterval {
+        guard let track, track.position.isFinite else { return 0 }
+        let elapsed = track.isPlaying ? min(3, max(0, date.timeIntervalSince(trackPositionUpdatedAt))) : 0
+        return max(0, track.position + elapsed)
+    }
+
+    func localTrackLyrics(for track: Track.Key) async -> String? { await media.lyrics(for: track) }
+
+    func recordDesktopPlayerWidth(_ width: CGFloat) {
+        if width != desktopPlayerWidth { desktopPlayerWidth = width }
+    }
+
     var showTrackChange: (() -> Void)?
     var updateMenuBar: (() -> Void)?
-    var toggleDesktopPlayer: (() -> Void)?
+    var updateDesktopPlayer: (() -> Void)?
     var resetDesktopPlayer: (() -> Void)?
+    var resizeDesktopPlayer: ((CGFloat) -> Void)?
     var showSpotifyLibrary: (() -> Void)?
     var showNowPlayingDisplay: (() -> Void)?
     var updateWallpaper: (() -> Void)?
+    var updateArtworkEffects: (() -> Void)?
 
     private let media: any MediaProviding
     private let defaults: UserDefaults
@@ -83,7 +205,9 @@ final class FlyoutModel: ObservableObject {
         media = demo ? DemoMedia() : AppleEventMedia()
         defaults = demo ? UserDefaults(suiteName: "io.github.elytrx.fluentflyout.demo")! : .standard
         defaults.register(defaults: ["announceTracks": true, "showMenuBarTitle": false,
-                                     "trackSpectrumColors": true])
+                                     "trackSpectrumColors": true, "openNowPlayingOnLaunch": true,
+                                     "wallpaperMatchesSong": true, "wallpaperShowsArtwork": true,
+                                     "desktopShadowStrength": 0.88, "desktopShadowBlur": 5.0])
         source = defaults.string(forKey: "source").flatMap(Player.init(rawValue:))
         announceTracks = defaults.bool(forKey: "announceTracks")
         showMenuBarTitle = defaults.bool(forKey: "showMenuBarTitle")
@@ -94,6 +218,30 @@ final class FlyoutModel: ObservableObject {
             ?? .spectrum
         displayLayout = defaults.string(forKey: "displayLayout").flatMap(PlaybackLayout.init(rawValue:))
             ?? .spectrum
+        openNowPlayingOnLaunch = defaults.bool(forKey: "openNowPlayingOnLaunch")
+        lyricsMode = defaults.string(forKey: "lyricsMode").flatMap(LyricsMode.init(rawValue:)) ?? (demo ? .automatic : .off)
+        lyricsSide = defaults.string(forKey: "lyricsSide").flatMap(LyricsSide.init(rawValue:)) ?? .right
+        albumEffect = defaults.string(forKey: "albumEffect").flatMap(ArtworkEffect.init(rawValue:)) ?? .spectrum
+        vinylEffect = defaults.string(forKey: "vinylEffect").flatMap(ArtworkEffect.init(rawValue:)) ?? .progress
+        let savedWallpaperStyle = defaults.string(forKey: "wallpaperStyle").flatMap(WallpaperStyle.init(rawValue:)) ?? .album
+        wallpaperStyle = savedWallpaperStyle
+        wallpaperMatchesSong = defaults.bool(forKey: "wallpaperMatchesSong")
+        wallpaperReactsToBeat = defaults.bool(forKey: "wallpaperReactsToBeat")
+        wallpaperShowsArtwork = defaults.bool(forKey: "wallpaperShowsArtwork")
+        wallpaperPrimary = defaults.string(forKey: "wallpaperPrimary")
+        wallpaperSecondary = defaults.string(forKey: "wallpaperSecondary")
+        desktopShowsWallpaper = defaults.bool(forKey: "desktopShowsWallpaper")
+        desktopWallpaperStyle = defaults.string(forKey: "desktopWallpaperStyle")
+            .flatMap(WallpaperStyle.init(rawValue:)) ?? savedWallpaperStyle
+        desktopShadowStrength = min(1, max(0, defaults.double(forKey: "desktopShadowStrength")))
+        desktopShadowBlur = min(18, max(0, defaults.double(forKey: "desktopShadowBlur")))
+        playbackTypeface = defaults.string(forKey: "playbackTypeface") ?? PlaybackTypeface.system
+        desktopPlayerVisible = defaults.bool(forKey: "desktopPlayerVisible")
+        desktopLayout = defaults.string(forKey: "desktopLayout").flatMap(DesktopLayout.init(rawValue:)) ?? .album
+        let frame = defaults.string(forKey: "desktopPlayerFrame").map(NSRectFromString) ?? .zero
+        desktopPlayerWidth = frame.width > 0
+            ? min(DesktopPlayer.maximumSize.width, max(DesktopPlayer.minimumSize.width, frame.width))
+            : DesktopPlayer.defaultSize.width
     }
 
     func refresh() async {
@@ -168,7 +316,10 @@ final class FlyoutModel: ObservableObject {
             next = currentPlayer?.isPlaying == true ? currentPlayer :
                 candidates.first(where: \.isPlaying) ?? currentPlayer ?? candidates.first
         }
-        if next != track { track = next }
+        if next != track {
+            trackPositionUpdatedAt = .now
+            track = next
+        }
         guard previous?.key != next?.key else { return }
         playbackError = nil
         loadArtwork(for: next?.key)

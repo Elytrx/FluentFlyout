@@ -39,6 +39,13 @@ struct AppleEventMedia: MediaProviding {
         }.value
     }
 
+    func lyrics(for track: Track.Key) async -> String? {
+        guard track.player == .music else { return nil }
+        return await Task.detached(priority: .utility) {
+            try? Session(.music)?.readLyrics(for: track)
+        }.value
+    }
+
     @MainActor
     func playSpotifyTrack(_ uri: String, context: String?) async throws {
         let identifier = Player.spotify.bundleIdentifier
@@ -144,6 +151,12 @@ private struct Session {
             cover = .remote(url)
         }
         return try trackIdentifier() == track.identifier ? cover : nil
+    }
+
+    func readLyrics(for track: Track.Key) throws -> String? {
+        guard try trackIdentifier() == track.identifier else { return nil }
+        let lyrics = try? read("pLyr", of: currentTrack)?.stringValue
+        return try trackIdentifier() == track.identifier ? lyrics : nil
     }
 
     private func trackIdentifier() throws -> String? {

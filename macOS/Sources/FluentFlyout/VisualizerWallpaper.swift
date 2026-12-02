@@ -48,7 +48,13 @@ private struct VisualizerWallpaperView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            PlaybackStage(model: model, layout: model.wallpaperLayout)
+            Group {
+                if model.wallpaperShowsArtwork || model.wallpaperLayout == .spectrum {
+                    PlaybackStage(model: model, layout: model.wallpaperLayout)
+                } else {
+                    Color.clear
+                }
+            }
                 .frame(height: geometry.size.height * 0.72)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .bottom) {
@@ -60,17 +66,19 @@ private struct VisualizerWallpaperView: View {
                             if !track.artist.isEmpty {
                                 Text(track.artist)
                                     .font(.system(size: 15, weight: .medium))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.white.opacity(0.85))
                             }
                         }
                         .lineLimit(1)
+                        .shadow(color: .black.opacity(0.85), radius: 4, y: 2)
+                        .shadow(color: .black.opacity(0.6), radius: 12, y: 2)
                         .padding(.horizontal, geometry.size.width * 0.05)
                         .padding(.bottom, geometry.size.height * 0.07)
                     }
                 }
         }
         .foregroundStyle(.white)
-        .background(.black)
+        .background { ConfiguredWallpaper(model: model, style: model.wallpaperStyle) }
         .environment(\.colorScheme, .dark)
     }
 }

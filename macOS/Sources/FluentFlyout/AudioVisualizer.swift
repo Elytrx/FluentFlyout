@@ -1,5 +1,7 @@
 import Accelerate
+import AppKit
 import CoreMedia
+import OSLog
 import ScreenCaptureKit
 import SwiftUI
 
@@ -9,12 +11,15 @@ final class AudioVisualizer: ObservableObject {
 
     @Published private(set) var state: State = .off
     @Published private(set) var levels = Array(repeating: Float(0), count: AudioSpectrum.bandCount)
+    @Published private(set) var lastBeat: Date?
     private let demo: Bool
     private var capture: SCStream?
     private var receiver: SpectrumReceiver?
+    private var audioTap: SystemAudioTap?
     private var runID: UUID?
     private var silenceTask: Task<Void, Never>?
     private var lastSample: ContinuousClock.Instant?
+    private var beatDetector = BeatDetector()
 
     init(demo: Bool) { self.demo = demo }
 
@@ -39,11 +44,15 @@ final class AudioVisualizer: ObservableObject {
         silenceTask?.cancel()
         silenceTask = nil
         lastSample = nil
+        lastBeat = nil
+        beatDetector = BeatDetector()
         state = .off
         levels = Self.silence
         if let capture { capture.stopCapture(completionHandler: nil) }
         capture = nil
         receiver = nil
+        audioTap?.stop()
+        audioTap = nil
     }
 
     private func start(id: UUID) async {
@@ -67,14 +76,22 @@ final class AudioVisualizer: ObservableObject {
             }
             return
         }
+        let deliver: @Sendable ([Float]) -> Void = { [weak self] values in
+            Task { @MainActor in self?.receive(values, id: id) }
+        }
         do {
+            if #available(macOS 14.2, *) {
+                let tap = try await SystemAudioTap.start(levels: deliver)
+                guard runID == id else { tap.stop(); return }
+                audioTap = tap
+                beginListening()
+                return
+            }
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
             guard runID == id else { return }
             guard let display = content.displays.first,
                   let receiver = SpectrumReceiver(
-                    levels: { [weak self] values in
-                        Task { @MainActor in self?.receive(values, id: id) }
-                    },
+                    levels: deliver,
                     stopped: { [weak self] in
                         Task { @MainActor in self?.fail(id: id) }
                     }
@@ -99,25 +116,32 @@ final class AudioVisualizer: ObservableObject {
             }
             self.receiver = receiver
             capture = stream
-            state = .listening
-            silenceTask = Task { [weak self] in
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(250))
-                    guard !Task.isCancelled, let self else { return }
-                    if let lastSample, lastSample.duration(to: .now) > .milliseconds(300) {
-                        levels = Self.silence
-                        self.lastSample = nil
-                    }
+            beginListening()
+        } catch {
+            Self.logger.error("System audio could not start: \(String(describing: error), privacy: .public)")
+            fail(id: id)
+        }
+    }
+
+    private func beginListening() {
+        state = .listening
+        silenceTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, let self else { return }
+                if let lastSample, lastSample.duration(to: .now) > .milliseconds(300) {
+                    levels = Self.silence
+                    self.lastSample = nil
                 }
             }
-        } catch {
-            fail(id: id)
         }
     }
 
     private func receive(_ values: [Float], id: UUID) {
         guard runID == id else { return }
         lastSample = .now
+        let now = Date.now
+        if beatDetector.update(values, at: now) { lastBeat = now }
         levels = zip(levels, values).map { previous, current in
             current >= previous ? current : previous * 0.64 + current * 0.36
         }
@@ -130,19 +154,40 @@ final class AudioVisualizer: ObservableObject {
     }
 
     private static let silence = Array(repeating: Float(0), count: AudioSpectrum.bandCount)
+    private static let logger = Logger(subsystem: "io.github.elytrx.fluentflyout", category: "system-audio")
+}
+
+// Positive spectral flux catches bass and percussion attacks without pulsing on a sustained note.
+struct BeatDetector {
+    private var previous: [Float] = []
+    private var average: Float = 0
+    private var lastHit = Date.distantPast
+
+    mutating func update(_ levels: [Float], at time: Date) -> Bool {
+        let lowBands = levels.prefix(38)
+        defer { previous = Array(lowBands) }
+        guard previous.count == lowBands.count, !lowBands.isEmpty else { return false }
+        var flux: Float = 0
+        for (index, levels) in zip(lowBands, previous).enumerated() {
+            flux += max(0, levels.0 - levels.1) * (index < 22 ? 1 : 0.45)
+        }
+        flux /= Float(lowBands.count)
+        let threshold = max(0.018, average * 2.2)
+        average = average * 0.92 + flux * 0.08
+        guard flux > threshold, time.timeIntervalSince(lastHit) >= 0.22 else { return false }
+        lastHit = time
+        return true
+    }
 }
 
 private final class SpectrumReceiver: NSObject, SCStreamOutput, SCStreamDelegate {
     let queue = DispatchQueue(label: "io.github.elytrx.fluentflyout.audio")
-    private let spectrum: AudioSpectrum
-    private let levels: @Sendable ([Float]) -> Void
+    private let accumulator: SpectrumAccumulator
     private let stopped: @Sendable () -> Void
-    private var samples: [Float] = []
 
     init?(levels: @escaping @Sendable ([Float]) -> Void, stopped: @escaping @Sendable () -> Void) {
-        guard let spectrum = AudioSpectrum() else { return nil }
-        self.spectrum = spectrum
-        self.levels = levels
+        guard let accumulator = SpectrumAccumulator(levels: levels) else { return nil }
+        self.accumulator = accumulator
         self.stopped = stopped
         super.init()
     }
@@ -157,15 +202,44 @@ private final class SpectrumReceiver: NSObject, SCStreamOutput, SCStreamDelegate
               format.mBitsPerChannel == 32, format.mChannelsPerFrame == 1,
               format.mSampleRate > 0 else { return }
         try? buffer.withAudioBufferList { list, _ in
-            guard let audio = list.first, let data = audio.mData else { return }
-            let frames = Int(audio.mDataByteSize) / MemoryLayout<Float>.stride
-            let values = UnsafeBufferPointer(start: data.assumingMemoryBound(to: Float.self), count: frames)
-            let size = AudioSpectrum.frameCount
-            samples.append(contentsOf: values.suffix(size))
-            if samples.count >= size {
-                levels(spectrum.measure(Array(samples.suffix(size)), rate: format.mSampleRate))
-                samples.removeFirst(samples.count - size / 2)
+            guard let audio = list.first else { return }
+            accumulator.append(audio, rate: format.mSampleRate)
+        }
+    }
+}
+
+// Each accumulator is driven by a single serial capture queue.
+final class SpectrumAccumulator {
+    private let spectrum: AudioSpectrum
+    private let levels: @Sendable ([Float]) -> Void
+    private var samples: [Float] = []
+
+    init?(levels: @escaping @Sendable ([Float]) -> Void) {
+        guard let spectrum = AudioSpectrum() else { return nil }
+        self.spectrum = spectrum
+        self.levels = levels
+        samples.reserveCapacity(AudioSpectrum.frameCount * 2)
+    }
+
+    func append(_ buffer: AudioBuffer, rate: Double) {
+        let channels = Int(buffer.mNumberChannels)
+        guard channels > 0, let data = buffer.mData else { return }
+        let frames = Int(buffer.mDataByteSize) / (MemoryLayout<Float>.stride * channels)
+        let values = data.assumingMemoryBound(to: Float.self)
+        let size = AudioSpectrum.frameCount
+        let start = max(0, frames - size)
+        if channels == 1 {
+            samples.append(contentsOf: UnsafeBufferPointer(start: values + start, count: frames - start))
+        } else {
+            for frame in start..<frames {
+                let offset = frame * channels
+                let sum = (0..<channels).reduce(Float(0)) { $0 + values[offset + $1] }
+                samples.append(sum / Float(channels))
             }
+        }
+        if samples.count >= size {
+            levels(spectrum.measure(Array(samples.suffix(size)), rate: rate))
+            samples.removeFirst(samples.count - size / 2)
         }
     }
 }
@@ -247,9 +321,20 @@ extension AudioVisualizer {
 
 struct AudioAccessHint: View {
     var body: some View {
-        Text("Allow screen and system audio recording in Privacy & Security, then try again.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 5) {
+            if #available(macOS 14.2, *) {
+                Text("Can’t start system audio. Check audio access for the Desktop copy of FluentFlyout, then retry.")
+            } else {
+                Text("Allow Screen & System Audio Recording for FluentFlyout, then retry.")
+            }
+            Button("Open Audio Privacy Settings") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
     }
 }
 
@@ -286,8 +371,17 @@ struct SpectrumView: View {
                                    width: width, height: height))
             }
             let opacity = levels.contains(where: { $0 > 0.01 }) ? 1.0 : 0.30
-            context.fill(bars, with: .linearGradient(Gradient(colors: colors.map { $0.opacity(opacity) }),
-                startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)))
+            let gradient = GraphicsContext.Shading.linearGradient(
+                Gradient(colors: colors.map { $0.opacity(opacity) }), startPoint: .zero,
+                endPoint: CGPoint(x: size.width, y: 0))
+            if edge != nil {
+                context.drawLayer { layer in
+                    layer.addFilter(.shadow(color: .black.opacity(0.85), radius: 4, x: 0, y: 0))
+                    layer.fill(bars, with: gradient)
+                }
+            } else {
+                context.fill(bars, with: gradient)
+            }
         }
         .accessibilityHidden(true)
     }

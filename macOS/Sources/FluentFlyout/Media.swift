@@ -21,7 +21,7 @@ enum Player: String, CaseIterable, Identifiable, Sendable {
 }
 
 struct Track: Equatable, Sendable {
-    struct Key: Equatable, Sendable {
+    struct Key: Hashable, Sendable {
         let player: Player
         let identifier: String
     }
@@ -63,6 +63,7 @@ protocol MediaProviding: Sendable {
     func requestPermission(for player: Player) async
     func perform(_ command: PlaybackCommand, on track: Track.Key) async throws
     func cover(for track: Track.Key) async -> Cover?
+    func lyrics(for track: Track.Key) async -> String?
 }
 
 enum PlaybackError: Error {
@@ -110,6 +111,39 @@ actor DemoMedia: MediaProviding {
     }
 
     func cover(for track: Track.Key) -> Cover? { nil }
+
+    func lyrics(for track: Track.Key) -> String? {
+        let words: String
+        switch track.identifier {
+        case "0":
+            words = """
+                [00:00.00] The windows catch the evening light
+                [00:12.00] A silver thread across the road
+                [00:24.00] We take it slow through empty streets
+                [00:38.00] And watch the painted shadows grow
+                [00:52.00] I leave a little room for quiet
+                [01:05.00] To hear the lanterns coming on
+                [01:18.00] The city folds itself around us
+                [01:32.00] And the long way feels like home
+                """
+        case "1":
+            words = """
+                [00:00.00] Blue light settles on the floor
+                [00:12.00] A pulse beneath the closing door
+                [00:24.00] We let the evening come undone
+                [00:38.00] One little signal at a time
+                """
+        case "2":
+            words = """
+                [00:00.00] A lantern drifts across the pier
+                [00:12.00] The water holds the moon awhile
+                [00:24.00] A gentle hand lets go the rope
+                [00:38.00] And every mile becomes a smile
+                """
+        default: return nil
+        }
+        return words
+    }
 
     private func advance() {
         let now = Date()

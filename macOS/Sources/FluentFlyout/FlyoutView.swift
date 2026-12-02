@@ -2,29 +2,29 @@ import SwiftUI
 
 struct FlyoutView: View {
     @ObservedObject var model: FlyoutModel
-    var desktop = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var seekPosition: Double?
     @State private var artworkAccent: Color?
+    @State private var showsSettings = false
 
     private var accent: Color { artworkAccent ?? Color(red: 0.56, green: 0.84, blue: 0.81) }
 
     var body: some View {
-        Group {
-            if desktop {
-                GeometryReader { geometry in
-                    let artworkSize = min(210, max(58, min(geometry.size.width * 0.34, geometry.size.height * 0.31)))
-                    ScrollView {
-                        content(artworkSize: artworkSize)
-                            .frame(minHeight: geometry.size.height, alignment: .center)
-                    }
+        VStack(spacing: 0) {
+            header
+            if showsSettings {
+                ScrollView {
+                    settings
+                        .padding(.horizontal, 17)
+                        .padding(.bottom, 17)
                 }
+                .frame(height: 340)
             } else {
                 content(artworkSize: 82)
-                    .frame(width: 354)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .frame(width: 354)
         .background { backdrop }
         .environment(\.colorScheme, .dark)
         .tint(accent)
@@ -33,18 +33,35 @@ struct FlyoutView: View {
         .onChange(of: model.track?.key) { _ in seekPosition = nil }
     }
 
-    private func content(artworkSize: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: desktop ? 11 : 15) {
-            HStack {
-                Label("Now Playing", systemImage: "waveform")
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(1.2)
-                    .textCase(.uppercase)
-                    .foregroundStyle(accent)
-                Spacer()
-                options
+    private var header: some View {
+        HStack {
+            Label(showsSettings ? "Settings" : "Now Playing",
+                  systemImage: showsSettings ? "gearshape" : "waveform")
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(1.2)
+                .textCase(.uppercase)
+                .foregroundStyle(accent)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button {
+                seekPosition = nil
+                showsSettings.toggle()
+            } label: {
+                if showsSettings {
+                    Text("Done")
+                } else {
+                    Label("Settings", systemImage: "gearshape")
+                }
             }
+            .buttonStyle(.bordered)
+            .help(showsSettings ? "Back to playback" : "Open FluentFlyout Settings")
+        }
+        .padding(.horizontal, 17)
+        .padding(.vertical, 12)
+    }
 
+    private func content(artworkSize: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 15) {
             if let track = model.track {
                 trackDetails(track, artworkSize: artworkSize)
                 playback(for: track)
@@ -53,7 +70,7 @@ struct FlyoutView: View {
             }
             AudioVisualizerView(visualizer: model.visualizer, colors: model.spectrumColors)
 
-            accessRows
+            PlayerAccessRows(model: model)
             if let error = model.playbackError {
                 Text(error).font(.caption).foregroundStyle(.secondary)
             }
@@ -61,7 +78,7 @@ struct FlyoutView: View {
                 volume(output)
             }
         }
-        .padding(17)
+        .padding([.horizontal, .bottom], 17)
     }
 
     private var backdrop: some View {
@@ -85,8 +102,7 @@ struct FlyoutView: View {
                 .shadow(color: .black.opacity(0.40), radius: 7, y: 4)
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
-                    .font(.system(size: desktop ? min(44, max(19, artworkSize * 0.30)) : 25,
-                                  weight: .medium, design: .serif))
+                    .font(.system(size: 25, weight: .medium, design: .serif))
                     .lineLimit(2)
                     .truncationMode(.tail)
                 if !track.artist.isEmpty {
@@ -105,47 +121,22 @@ struct FlyoutView: View {
         }
     }
 
-    private var options: some View {
-        Menu {
-            if desktop {
-                Button("Hide Desktop Player") { model.toggleDesktopPlayer?() }
-                Button("Reset Player Size & Position") { model.resetDesktopPlayer?() }
-            } else {
-                Button("Desktop Player") { model.toggleDesktopPlayer?() }
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button("Spotify Library…") {
+                showsSettings = false
+                model.showSpotifyLibrary?()
             }
-            Button("Spotify Library…") { model.showSpotifyLibrary?() }
-            Button("Now Playing Display") { model.showNowPlayingDisplay?() }
-            Toggle("Live Visualizer Wallpaper", isOn: $model.liveWallpaper)
-            Picker("Wallpaper Layout", selection: $model.wallpaperLayout) {
-                ForEach(PlaybackLayout.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-            Picker("Visualizer Colors", selection: $model.spectrumPalette) {
-                ForEach(SpectrumPalette.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            Button("Now Playing Display") {
+                showsSettings = false
+                model.showNowPlayingDisplay?()
             }
             Divider()
-            Picker("Playback source", selection: $model.source) {
-                Text("Automatic").tag(nil as Player?)
-                ForEach(Player.allCases) { player in
-                    Text(player.name).tag(Optional(player))
-                }
-            }
-            Divider()
-            Toggle("Show track-change flyouts", isOn: $model.announceTracks)
-            Toggle("Show track title in menu bar", isOn: $model.showMenuBarTitle)
+            FlyoutPreferences(model: model)
             Divider()
             Button("Quit FluentFlyout") { NSApp.terminate(nil) }
-                .keyboardShortcut("q")
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .semibold))
-                .frame(width: 30, height: 24)
-                .background(.white.opacity(0.08), in: Capsule())
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("FluentFlyout options")
-        .accessibilityLabel("FluentFlyout options")
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func playback(for track: Track) -> some View {
@@ -225,33 +216,6 @@ struct FlyoutView: View {
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private var accessRows: some View {
-        ForEach(model.source.map { [$0] } ?? Player.allCases) { player in
-            switch model.statuses[player] {
-            case .needsPermission:
-                HStack {
-                    Text(player.name).font(.callout)
-                    Spacer()
-                    Button(model.connecting.contains(player) ? "Connecting…" : "Connect") {
-                        model.connect(player)
-                    }
-                    .disabled(model.connecting.contains(player))
-                    .accessibilityLabel("Connect \(player.name)")
-                }
-            case .denied:
-                Text("Allow \(player.name) access in System Settings → Privacy & Security → Automation.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            case .unavailable:
-                Text("Couldn’t read playback from \(player.name).")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            default:
-                EmptyView()
-            }
         }
     }
 
