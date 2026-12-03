@@ -1,8 +1,48 @@
 import SwiftUI
 
+struct FlyoutSettingsPanel: View {
+    @ObservedObject var model: FlyoutModel
+    var windowActions = false
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Label("Settings", systemImage: "gearshape")
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Done", action: close)
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(22)
+            Divider()
+            FlyoutPreferences(model: model)
+            if windowActions {
+                Divider()
+                HStack {
+                    Button("Open Now Playing") {
+                        close()
+                        model.showNowPlayingDisplay?()
+                    }
+                    Button("Spotify Library…") {
+                        close()
+                        model.showSpotifyLibrary?()
+                    }
+                    Spacer()
+                    Button("Quit Flow") { NSApp.terminate(nil) }
+                }
+                .padding(16)
+            }
+        }
+        .onExitCommand(perform: close)
+    }
+}
+
 struct FlyoutPreferences: View {
     @ObservedObject var model: FlyoutModel
     @State private var tab: SettingsTab = .playback
+    @State private var wallpaperDestination: WallpaperDestination = .display
 
     private enum SettingsTab: String, CaseIterable {
         case playback = "Playback"
@@ -12,22 +52,28 @@ struct FlyoutPreferences: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             Picker("Settings section", selection: $tab) {
                 ForEach(SettingsTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .labelsHidden()
             .pickerStyle(.segmented)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 12)
             Divider()
-            Group {
-                switch tab {
-                case .playback: playback
-                case .lyrics: lyrics
-                case .desktop: desktop
-                case .wallpaper: wallpaper
+            ScrollView {
+                Group {
+                    switch tab {
+                    case .playback: playback
+                    case .lyrics: lyrics
+                    case .desktop: desktop
+                    case .wallpaper: WallpaperPreferences(model: model, destination: $wallpaperDestination)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(22)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .id(tab)
         }
     }
 
@@ -35,6 +81,9 @@ struct FlyoutPreferences: View {
         VStack(alignment: .leading, spacing: 12) {
             choices("Lyrics Source", values: LyricsMode.allCases, selection: $model.lyricsMode) { $0.label }
             choices("Lyrics Side", values: LyricsSide.allCases, selection: $model.lyricsSide) { $0.rawValue }
+            Toggle("Show Lyrics Box", isOn: $model.lyricsShowsBox)
+            Toggle("Show Lyrics on Wallpaper", isOn: $model.wallpaperShowsLyrics)
+                .disabled(model.lyricsMode == .off)
             Text("Automatic can send song details to LRCLIB to find lyrics.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -61,10 +110,14 @@ struct FlyoutPreferences: View {
                 Button("Reset Size & Position") { model.resetDesktopPlayer?() }
             }
             Divider()
+            Toggle("Show Playback Controls", isOn: $model.desktopShowsPlayback)
+            Toggle("Show Volume Slider", isOn: $model.desktopShowsVolume)
+            Divider()
             Toggle("Show Wallpaper Behind Player", isOn: $model.desktopShowsWallpaper)
             if model.desktopShowsWallpaper {
-                choices("Player Wallpaper Style", values: WallpaperStyle.allCases, selection: $model.desktopWallpaperStyle) {
-                    $0.rawValue
+                Button("Choose Wallpaper…") {
+                    wallpaperDestination = .desktopPlayer
+                    tab = .wallpaper
                 }
             }
             Divider()
@@ -81,48 +134,17 @@ struct FlyoutPreferences: View {
                     selection: $model.source) { $0?.name ?? "Automatic" }
             Divider()
             choices("Album Cover Effect", values: ArtworkEffect.allCases, selection: $model.albumEffect) { $0.rawValue }
+            Slider(value: $model.albumRoundness, in: 0...1, step: 0.01) { Text("Album Cover Roundness") }
             choices("Vinyl Effect", values: ArtworkEffect.allCases, selection: $model.vinylEffect) { $0.rawValue }
             choices("Visualizer Colors", values: SpectrumPalette.allCases, selection: $model.spectrumPalette) {
                 $0.rawValue
             }
+            Slider(value: $model.visualizerThickness, in: 0.18...0.96) { Text("Artwork Bar Thickness") }
+            Slider(value: $model.visualizerRoundness, in: 0...1) { Text("Artwork Bar Curviness") }
             Divider()
             Toggle("Show track-change flyouts", isOn: $model.announceTracks)
             Toggle("Show track title in menu bar", isOn: $model.showMenuBarTitle)
         }
-    }
-
-    private var wallpaper: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Toggle("Live Visualizer Wallpaper", isOn: $model.liveWallpaper)
-            choices("Wallpaper Style", values: WallpaperStyle.allCases, selection: $model.wallpaperStyle) { $0.rawValue }
-            choices("Wallpaper Layout", values: PlaybackLayout.allCases, selection: $model.wallpaperLayout) { $0.label }
-            Toggle("Show Album Cover or Vinyl", isOn: $model.wallpaperShowsArtwork)
-                .disabled(model.wallpaperLayout == .spectrum)
-            Divider()
-            Toggle("Match Song Colors", isOn: $model.wallpaperMatchesSong)
-            Toggle("Move to the Beat", isOn: $model.wallpaperReactsToBeat)
-            if !model.wallpaperMatchesSong {
-                ColorPicker("Primary Color", selection: color($model.wallpaperPrimary, fallback: .purple),
-                            supportsOpacity: false)
-                ColorPicker("Secondary Color", selection: color($model.wallpaperSecondary, fallback: .pink),
-                            supportsOpacity: false)
-                Button("Restore Preset Colors") {
-                    model.wallpaperPrimary = nil
-                    model.wallpaperSecondary = nil
-                }
-                .disabled(model.wallpaperPrimary == nil && model.wallpaperSecondary == nil)
-            }
-            Text("Color and beat settings also apply to the Desktop Player background.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func color(_ stored: Binding<String?>, fallback: Color) -> Binding<Color> {
-        Binding(get: { WallpaperColor.decode(stored.wrappedValue) ?? fallback }, set: {
-            if let hex = WallpaperColor.encode($0) { stored.wrappedValue = hex }
-        })
     }
 
     private func choices<Value: Hashable>(_ title: String, values: [Value], selection: Binding<Value>,

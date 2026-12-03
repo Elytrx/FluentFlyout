@@ -28,6 +28,7 @@ final class DesktopPlayer: NSObject, NSWindowDelegate {
         panel.hasShadow = false
         panel.ignoresMouseEvents = false
         panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = true
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .ignoresCycle]

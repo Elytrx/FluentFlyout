@@ -5,13 +5,15 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>FluentFlyout</string>
+    <string>Flow</string>
     <key>CFBundleExecutable</key>
-    <string>FluentFlyout</string>
+    <string>Flow</string>
+    <key>CFBundleIconFile</key>
+    <string>Flow.icns</string>
     <key>CFBundleIdentifier</key>
     <string>io.github.elytrx.fluentflyout.macos</string>
     <key>CFBundleName</key>
-    <string>FluentFlyout</string>
+    <string>Flow</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleURLTypes</key>
@@ -36,9 +38,9 @@
     <key>LSUIElement</key>
     <true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>FluentFlyout reads the current track and plays your selections in Music and Spotify when you connect them.</string>
+    <string>Flow reads the current track and plays your selections in Music and Spotify when you connect them.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>FluentFlyout uses system audio to animate the sound visualizer.</string>
+    <string>Flow uses system audio to animate the sound visualizer.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

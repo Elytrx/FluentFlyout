@@ -10,6 +10,7 @@ enum LyricsLookup: Equatable, Sendable {
 actor LyricsCatalog {
     private let session: URLSession
     private var lyricCache: [Track.Key: LyricsLookup] = [:]
+    private var pending: [Track.Key: Task<LyricsLookup, Never>] = [:]
     private var lyricsRetryAfter = Date.distantPast
 
     init(session: URLSession = URLSession(configuration: .ephemeral)) {
@@ -18,6 +19,14 @@ actor LyricsCatalog {
 
     func lyrics(for track: Track) async -> LyricsLookup {
         if let cached = lyricCache[track.key] { return cached }
+        if let request = pending[track.key] { return await request.value }
+        let request = Task { await fetchLyrics(for: track) }
+        pending[track.key] = request
+        defer { pending[track.key] = nil }
+        return await request.value
+    }
+
+    private func fetchLyrics(for track: Track) async -> LyricsLookup {
         guard !track.title.isEmpty, !track.artist.isEmpty else { return .missing }
         guard Date.now >= lyricsRetryAfter else { return .unavailable }
 
@@ -34,7 +43,7 @@ actor LyricsCatalog {
         guard let url = Self.url(host: "lrclib.net", path: "/api/get", query: query) else { return .unavailable }
         var request = URLRequest(url: url, timeoutInterval: 10)
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1"
-        request.setValue("FluentFlyout/\(version) (https://github.com/Elytrx/FluentFlyout)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Flow/\(version) (https://github.com/Elytrx/FluentFlyout)", forHTTPHeaderField: "User-Agent")
 
         do {
             let (data, response) = try await session.data(for: request)

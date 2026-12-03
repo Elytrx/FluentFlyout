@@ -3,8 +3,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "FluentFlyoutMac",
+    name: "Flow",
     platforms: [.macOS(.v13)],
-    products: [.executable(name: "FluentFlyout", targets: ["FluentFlyout"])],
-    targets: [.executableTarget(name: "FluentFlyout")]
+    products: [.executable(name: "Flow", targets: ["Flow"])],
+    targets: [
+        .executableTarget(name: "Flow", path: "Sources/FluentFlyout", resources: [.copy("Wallpapers")])
+    ]
 )

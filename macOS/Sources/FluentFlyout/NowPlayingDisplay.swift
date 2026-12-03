@@ -28,24 +28,30 @@ struct NowPlayingDisplay: View {
                         lyricsPanel(width: lyricsWidth)
                     }
                 }
-                if model.usesAudio(model.displayLayout) && visualizer.state == .unavailable {
+                if model.displayNeedsAudio && visualizer.state == .unavailable {
                     AudioAccessHint()
                 }
                 playbackBar(coverSize: coverSize)
             }
             .padding(26)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .topTrailing) {
-                if showsSettings {
-                    settings(height: min(510, max(200, geometry.size.height - 116)))
-                        .padding(.top, 68)
-                        .padding(.trailing, 26)
-                }
+            .sheet(isPresented: $showsSettings) {
+                FlyoutSettingsPanel(model: model, close: { showsSettings = false })
+                    .frame(width: min(760, max(470, geometry.size.width - 72)),
+                           height: min(660, max(330, geometry.size.height - 80)))
+                    .environment(\.colorScheme, .dark)
             }
         }
-        .background { AlbumBackdrop(colors: model.albumPalette) }
+        .background {
+            ConfiguredWallpaper(model: model, style: model.wallpaperStyle)
+                .overlay {
+                    LinearGradient(colors: [.black.opacity(0.42), .black.opacity(0.14), .black.opacity(0.36)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .allowsHitTesting(false)
+                }
+        }
         .environment(\.colorScheme, .dark)
-        .onChange(of: model.displayLayout) { if model.usesAudio($0) { visualizer.start() } }
+        .onChange(of: model.displayLayout) { _ in if model.displayNeedsAudio { visualizer.start() } }
         .onExitCommand {
             if showsSettings { showsSettings = false } else { close() }
         }
@@ -67,7 +73,7 @@ struct NowPlayingDisplay: View {
                 ForEach(PlaybackLayout.allCases, id: \.self) { Text($0.label).tag($0) }
             }
             .fixedSize()
-            if model.usesAudio(model.displayLayout) {
+            if model.displayNeedsAudio {
                 Button { visualizer.toggle() } label: {
                     Label(visualizer.actionLabel, systemImage: "waveform")
                         .labelStyle(.iconOnly)
@@ -88,27 +94,6 @@ struct NowPlayingDisplay: View {
             }
             .buttonStyle(.borderless)
         }
-    }
-
-    private func settings(height: CGFloat) -> some View {
-        VStack(spacing: 12) {
-            HStack {
-                Text("Settings")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("Done") { showsSettings = false }
-            }
-            ScrollView {
-                FlyoutPreferences(model: model)
-                    .padding(.vertical, 2)
-            }
-        }
-        .padding(18)
-        .frame(width: 370, height: height)
-        .background(Color(white: 0.09), in: RoundedRectangle(cornerRadius: 17))
-        .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(.white.opacity(0.18)).allowsHitTesting(false) }
-        .shadow(color: .black.opacity(0.6), radius: 20, y: 8)
     }
 
     private func playbackBar(coverSize: CGFloat) -> some View {

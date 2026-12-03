@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @main
-struct FluentFlyoutApp {
+struct FlowApp {
     @MainActor
     static func main() {
         let app = NSApplication.shared
@@ -23,6 +23,7 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate, NSWindowDel
     private var desktopPlayer: DesktopPlayer?
     private var libraryWindow: NSPanel?
     private var displayWindow: NSWindow?
+    private var settingsWindow: NSPanel?
     private lazy var wallpaper = VisualizerWallpaper(model: model)
     private var sessionActive = true
     private var resumeAudio = false
@@ -52,9 +53,9 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate, NSWindowDel
         if let button = statusItem?.button {
             button.target = self
             button.action = #selector(togglePopover)
-            button.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "FluentFlyout")
+            button.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "Flow")
             button.imagePosition = .imageLeading
-            button.setAccessibilityLabel("FluentFlyout")
+            button.setAccessibilityLabel("Flow")
         }
         model.updateMenuBar = { [weak self] in self?.updateMenuBar() }
         model.showTrackChange = { [weak self] in self?.showTrackChange() }
@@ -63,6 +64,7 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate, NSWindowDel
         model.resizeDesktopPlayer = { [weak self] width in self?.playerPanel().resize(width: width) }
         model.showSpotifyLibrary = { [weak self] in self?.showSpotifyLibrary() }
         model.showNowPlayingDisplay = { [weak self] in self?.showNowPlayingDisplay() }
+        model.showSettings = { [weak self] in self?.showSettings() }
         model.updateWallpaper = { [weak self] in self?.updateWallpaper() }
         model.updateArtworkEffects = { [weak self] in self?.startAudioForVisibleLayouts() }
         if model.liveWallpaper { updateWallpaper() }
@@ -148,7 +150,7 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate, NSWindowDel
         guard let button = statusItem?.button else { return }
         let track = model.track
         button.title = model.showMenuBarTitle ? track.map { String($0.title.prefix(26)) } ?? "" : ""
-        button.toolTip = track.map { "\($0.title) · \($0.key.player.name)" } ?? "FluentFlyout"
+        button.toolTip = track.map { "\($0.title) · \($0.key.player.name)" } ?? "Flow"
     }
 
     private func playerPanel() -> DesktopPlayer {
@@ -172,8 +174,38 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate, NSWindowDel
         guard sessionActive else { return }
         if (model.liveWallpaper && model.wallpaperNeedsAudio) ||
             (model.desktopPlayerVisible && model.desktopNeedsAudio) ||
-            (displayWindow?.isVisible == true && model.usesAudio(model.displayLayout)) {
+            (displayWindow?.isVisible == true && model.displayNeedsAudio) {
             model.visualizer.start()
+        }
+    }
+
+    private func showSettings() {
+        popover.performClose(nil)
+        let panel: NSPanel
+        if let settingsWindow {
+            panel = settingsWindow
+        } else {
+            panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 720, height: 610),
+                            styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+            panel.title = "Flow Settings"
+            panel.appearance = NSAppearance(named: .darkAqua)
+            panel.isReleasedWhenClosed = false
+            panel.hidesOnDeactivate = false
+            panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+            panel.level = .floating
+            let content = NSHostingController(rootView: FlyoutSettingsPanel(model: model, windowActions: true) {
+                [weak panel] in panel?.close()
+            })
+            content.sizingOptions = []
+            panel.contentViewController = content
+            panel.contentMinSize = NSSize(width: 510, height: 365)
+            panel.center()
+            settingsWindow = panel
+        }
+        // Let the transient menu-bar widget close before activating its separate settings window.
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
         }
     }
 
@@ -229,7 +261,7 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate, NSWindowDel
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.toggleFullScreen(nil)
-        if sessionActive, model.usesAudio(model.displayLayout) { model.visualizer.start() }
+        if sessionActive, model.displayNeedsAudio { model.visualizer.start() }
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -244,8 +276,8 @@ private final class FlyoutDelegate: NSObject, NSApplicationDelegate, NSWindowDel
         let mainMenu = NSMenu()
         let applicationItem = NSMenuItem()
         mainMenu.addItem(applicationItem)
-        let applicationMenu = NSMenu(title: "FluentFlyout")
-        applicationMenu.addItem(withTitle: "Quit FluentFlyout", action: #selector(NSApplication.terminate(_:)),
+        let applicationMenu = NSMenu(title: "Flow")
+        applicationMenu.addItem(withTitle: "Quit Flow", action: #selector(NSApplication.terminate(_:)),
                                 keyEquivalent: "q")
         applicationItem.submenu = applicationMenu
         NSApp.mainMenu = mainMenu

@@ -22,7 +22,7 @@ final class SystemAudioTap {
     private init(levels: @escaping @Sendable ([Float]) -> Void) throws {
         guard let accumulator = SpectrumAccumulator(levels: levels) else { throw Failure.unsupportedFormat }
         let description = CATapDescription(monoGlobalTapButExcludeProcesses: [])
-        description.name = "FluentFlyout Visualizer"
+        description.name = "Flow Visualizer"
         description.isPrivate = true
         description.muteBehavior = .unmuted
 
@@ -41,7 +41,7 @@ final class SystemAudioTap {
             }
             let rate = format.mSampleRate
             let configuration: [String: Any] = [
-                kAudioAggregateDeviceNameKey: "FluentFlyout Audio",
+                kAudioAggregateDeviceNameKey: "Flow Audio",
                 kAudioAggregateDeviceUIDKey: UUID().uuidString,
                 kAudioAggregateDeviceIsPrivateKey: true,
                 kAudioAggregateDeviceTapListKey: [[

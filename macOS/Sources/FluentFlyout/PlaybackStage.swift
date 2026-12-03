@@ -10,6 +10,7 @@ enum PlaybackLayout: String, CaseIterable {
     case spectrum = "Spectrum"
     case artwork = "Album Cover & Edges"
     case vinyl = "Spinning Vinyl"
+    case circle = "Audio Circle"
 
     var label: String { self == .artwork ? "Album Cover" : rawValue }
 }
@@ -35,6 +36,8 @@ struct PlaybackStage: View {
                     SpectrumView(visualizer: model.visualizer, colors: colors)
                         .padding(.horizontal, geometry.size.width * 0.035)
                         .padding(.vertical, geometry.size.height * 0.08)
+                case .circle:
+                    AudioCircleView(visualizer: model.visualizer, colors: colors, compact: compact)
                 case .artwork, .vinyl:
                     let isVinyl = layout == .vinyl
                     let effect = isVinyl ? model.vinylEffect : model.albumEffect
@@ -48,7 +51,8 @@ struct PlaybackStage: View {
                                 .font(.system(size: max(12, size * 0.32)))
                                 .accessibilityHidden(true)
                         } else {
-                            ArtworkTile(artwork: model.artwork, size: size, accent: accent)
+                            ArtworkTile(artwork: model.artwork, size: size, accent: accent,
+                                        cornerRadius: size / 2 * model.albumRoundness)
                                 .accessibilityLabel("Album cover")
                         }
                     }
@@ -59,7 +63,8 @@ struct PlaybackStage: View {
                         } else {
                             TimelineView(.animation(minimumInterval: 1.0 / 20, paused: model.track?.isPlaying != true)) { tick in
                                 ArtworkProgressRing(fraction: model.playbackProgress(at: tick.date),
-                                                    accent: accent, circular: isVinyl)
+                                                    accent: accent, circular: isVinyl || model.albumRoundness == 1,
+                                                    cornerRadius: isVinyl ? nil : size / 2 * model.albumRoundness)
                             }
                             .padding(-min(5, available * 0.028))
                         }
@@ -74,18 +79,11 @@ struct PlaybackStage: View {
     private func artworkSpectrum(size: CGFloat, isVinyl: Bool, colors: [Color]) -> some View {
         let depth = min(86, size * 0.16)
         let gap = min(6, size * 0.028)
-        if isVinyl {
-            RadialSpectrumView(visualizer: model.visualizer, colors: colors, radius: size / 2 + gap, depth: depth,
-                               compact: compact)
-                .padding(-(depth + gap))
-        } else {
-            ForEach(0..<4) { side in
-                SpectrumView(visualizer: model.visualizer, colors: colors, compact: compact, edge: side)
-                    .frame(width: size, height: depth)
-                    .offset(y: -(size + depth) / 2 - gap)
-                    .rotationEffect(.degrees(Double(side) * 90))
-            }
-        }
+        let corner = isVinyl ? size / 2 : size / 2 * model.albumRoundness
+        RadialSpectrumView(visualizer: model.visualizer, colors: colors, halfSize: size / 2, gap: gap,
+                           corner: corner, depth: depth, compact: compact,
+                           thickness: model.visualizerThickness, roundness: model.visualizerRoundness)
+            .padding(-(depth + gap))
     }
 }
 
@@ -157,9 +155,10 @@ struct ArtworkProgressRing: View {
     let fraction: Double
     let accent: Color
     var circular = true
+    var cornerRadius: CGFloat?
 
     var body: some View {
-        ArtworkOutline(circular: circular)
+        ArtworkOutline(circular: circular, cornerRadius: cornerRadius)
             .trim(from: 0, to: fraction)
             .stroke(
                 AngularGradient(colors: [accent, accent.opacity(0.70), .white.opacity(0.88), accent],
@@ -175,6 +174,7 @@ struct ArtworkProgressRing: View {
 
 private struct ArtworkOutline: Shape {
     let circular: Bool
+    let cornerRadius: CGFloat?
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
@@ -182,7 +182,7 @@ private struct ArtworkOutline: Shape {
             path.addArc(center: CGPoint(x: rect.midX, y: rect.midY), radius: rect.width / 2,
                         startAngle: .degrees(-90), endAngle: .degrees(270), clockwise: false)
         } else {
-            let radius = min(16, rect.width * 0.12)
+            let radius = min(rect.width / 2, cornerRadius ?? min(16, rect.width * 0.12))
             path.move(to: CGPoint(x: rect.midX, y: rect.minY))
             path.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.minY),
                         tangent2End: CGPoint(x: rect.maxX, y: rect.maxY), radius: radius)
@@ -201,23 +201,31 @@ private struct ArtworkOutline: Shape {
 private struct RadialSpectrumView: View {
     @ObservedObject var visualizer: AudioVisualizer
     let colors: [Color]
-    let radius: CGFloat
+    let halfSize: CGFloat
+    let gap: CGFloat
+    let corner: CGFloat
     let depth: CGFloat
     let compact: Bool
+    let thickness: Double
+    let roundness: Double
 
     var body: some View {
         Canvas { context, size in
             let levels = visualizer.levels
             let count = compact ? levels.count / 2 : levels.count
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let width = min(compact ? 2.0 : 8.0, radius * 3 / CGFloat(count))
+            let width = min(compact ? 6 : 16, (halfSize + gap) * 2 * .pi / CGFloat(count) * thickness)
             var bars = Path()
             for index in 0..<count {
                 let level = compact ? max(levels[index * 2], levels[index * 2 + 1]) : levels[index]
                 let angle = Double(index) * 2 * Double.pi / Double(count) - Double.pi / 2
-                let bar = CGRect(x: radius, y: -width / 2, width: max(1, depth * CGFloat(level)), height: width)
-                let transform = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: angle)
-                bars.addRect(bar, transform: transform)
+                let edge = ArtworkBoundary.sample(angle: angle, halfSize: halfSize, corner: corner)
+                let x = center.x + edge.point.x + edge.normal.dx * gap
+                let y = center.y + edge.point.y + edge.normal.dy * gap
+                let bar = CGRect(x: 0, y: -width / 2, width: max(1, depth * CGFloat(level)), height: width)
+                let transform = CGAffineTransform(translationX: x, y: y).rotated(by: atan2(edge.normal.dy, edge.normal.dx))
+                let shape = Path(roundedRect: bar, cornerRadius: min(bar.width, bar.height) * roundness / 2)
+                bars.addPath(shape, transform: transform)
             }
             let opacity = levels.contains { $0 > 0.01 } ? 1.0 : 0.30
             context.fill(bars, with: .conicGradient(Gradient(colors: (colors + colors.prefix(1)).map {
@@ -225,5 +233,30 @@ private struct RadialSpectrumView: View {
             }), center: center))
         }
         .accessibilityHidden(true)
+    }
+}
+
+enum ArtworkBoundary {
+    // Intersect the ray with a rounded square; return the outward normal so the bars hug the curve.
+    static func sample(angle: Double, halfSize: CGFloat, corner: CGFloat) -> (point: CGPoint, normal: CGVector) {
+        let dx = cos(angle)
+        let dy = sin(angle)
+        let x = abs(dx)
+        let y = abs(dy)
+        if corner >= halfSize {
+            return (CGPoint(x: dx * halfSize, y: dy * halfSize), CGVector(dx: dx, dy: dy))
+        }
+        let box = halfSize / max(x, y)
+        let inner = halfSize - corner
+        if box * min(x, y) <= inner {
+            let normal = x >= y ? CGVector(dx: dx < 0 ? -1 : 1, dy: 0) : CGVector(dx: 0, dy: dy < 0 ? -1 : 1)
+            return (CGPoint(x: dx * box, y: dy * box), normal)
+        }
+        let projection = inner * (x + y)
+        let delta = inner * (x - y)
+        let radius = projection + sqrt(max(0, corner * corner - delta * delta))
+        let normal = CGVector(dx: (x * radius - inner) / corner * (dx < 0 ? -1 : 1),
+                              dy: (y * radius - inner) / corner * (dy < 0 ? -1 : 1))
+        return (CGPoint(x: dx * radius, y: dy * radius), normal)
     }
 }

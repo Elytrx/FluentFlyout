@@ -9,6 +9,42 @@ enum WallpaperStyle: String, CaseIterable {
     case hills = "Twilight Hills"
     case gel = "Chromatic Gel"
     case ripple = "Pastel Ripples"
+    case starfield = "Starfield Flight"
+    case rain = "Rain on Glass"
+    case atlas = "Contour Atlas"
+    case prism = "Prism Kaleidoscope"
+    case tiles = "Kinetic Tiles"
+    case lanterns = "Sky Lanterns"
+    case grainOrbs = "Grain Orbs"
+    case cloudRibbons = "Cloud Ribbons"
+    case thermalFlow = "Thermal Flow"
+    case sunlitMeadow = "Sunlit Meadow"
+    case forestCitadel = "Forest Citadel"
+    case starlitCauseway = "Starlit Causeway"
+    case neonMesh = "Neon Mesh"
+    case liquidChrome = "Liquid Chrome"
+    case prismFolds = "Prism Folds"
+    case glassMeadow = "Glass Meadow"
+    case glassStars = "Glass Stars"
+
+    var artwork: WallpaperArtwork? {
+        switch self {
+        case .grainOrbs: return .grainOrbs
+        case .cloudRibbons: return .cloudRibbons
+        case .thermalFlow: return .thermalFlow
+        case .sunlitMeadow: return .sunlitMeadow
+        case .forestCitadel: return .forestCitadel
+        case .starlitCauseway: return .starlitCauseway
+        case .neonMesh: return .neonMesh
+        case .liquidChrome: return .liquidChrome
+        case .prismFolds: return .prismFolds
+        case .glassMeadow: return .glassMeadow
+        case .glassStars: return .glassStars
+        default: return nil
+        }
+    }
+
+    var isAnimated: Bool { artwork?.isAnimated ?? true }
 }
 
 enum WallpaperColor {
@@ -34,7 +70,42 @@ struct ConfiguredWallpaper: View {
         WallpaperBackdrop(style: style, albumColors: model.wallpaperMatchesSong ? model.wallpaperSongColors : [],
                           primary: WallpaperColor.decode(model.wallpaperPrimary),
                           secondary: WallpaperColor.decode(model.wallpaperSecondary),
-                          visualizer: model.wallpaperReactsToBeat ? model.visualizer : nil)
+                          visualizer: model.wallpaperRespondsToMusic(style) ? model.visualizer : nil,
+                          reaction: model.wallpaperReaction, sensitivity: model.wallpaperSensitivity,
+                          speed: model.wallpaperSpeed)
+    }
+}
+
+struct WallpaperMotionClock {
+    static let speedRange = 0.0...3.0
+    private(set) var speed: Double
+    private var origin: Date
+    private var offset: TimeInterval = 0
+
+    init(speed: Double = 1, at date: Date = .now) {
+        self.speed = Self.clampedSpeed(speed)
+        self.origin = date
+    }
+
+    static func clampedSpeed(_ value: Double) -> Double {
+        guard value.isFinite else { return 1 }
+        return min(speedRange.upperBound, max(speedRange.lowerBound, value))
+    }
+
+    mutating func setSpeed(_ value: Double, at date: Date = .now) {
+        let next = Self.clampedSpeed(value)
+        guard next != speed else { return }
+        offset = elapsed(at: date)
+        origin = date
+        speed = next
+    }
+
+    func elapsed(at date: Date) -> TimeInterval {
+        offset + max(0, date.timeIntervalSince(origin)) * speed
+    }
+
+    func phase(at date: Date, period: TimeInterval = 64) -> Double {
+        elapsed(at: date).truncatingRemainder(dividingBy: period) * 2 * .pi / period
     }
 }
 
@@ -46,51 +117,120 @@ enum WallpaperBeat {
     }
 }
 
+enum WallpaperReaction: String, CaseIterable {
+    case beat = "Beat"
+    case bass = "Bass"
+    case mids = "Midrange"
+    case treble = "Treble"
+    case overall = "Overall Sound"
+    case melody = "Melody Flow"
+
+    func offset(features: WallpaperAudioFeatures, beat: Double) -> Double {
+        switch self {
+        case .beat: return beat
+        case .bass: return features.bass
+        case .mids: return features.mids
+        case .treble: return features.treble
+        case .overall: return features.overall
+        case .melody: return features.melody * 1.6
+        }
+    }
+}
+
 struct WallpaperBackdrop: View {
     let style: WallpaperStyle
     let albumColors: [Color]
     var primary: Color?
     var secondary: Color?
     var visualizer: AudioVisualizer?
+    var reaction: WallpaperReaction = .beat
+    var sensitivity: Double = 1
+    var speed: Double = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var clock = WallpaperMotionClock(speed: 0)
     @State private var lastBeat: Date?
+    @State private var audio = WallpaperAudioFeatures()
 
     var body: some View {
         Group {
-            if style == .album {
-                let colors = albumColors.isEmpty && (primary != nil || secondary != nil)
-                    ? [primary ?? .cyan, secondary ?? .indigo] : albumColors
-                AlbumBackdrop(colors: colors, lastBeat: visualizer == nil ? nil : lastBeat)
+            if let artwork = style.artwork, !artwork.isAnimated {
+                ArtworkWallpaper(artwork: artwork, phase: 0, movement: 0,
+                                 primary: palette.primary, secondary: palette.secondary)
             } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion)) { timeline in
-                    let time = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 64)
-                    let pulse = reduceMotion || visualizer == nil ? 0 : WallpaperBeat.amount(since: lastBeat, at: timeline.date)
-                    let phase = reduceMotion ? 0 : time * Double.pi / 32 + pulse * 0.34
-                    Canvas { context, size in
-                        switch style {
-                        case .neon: neon(context, size: size, phase: phase)
-                        case .silk: silk(context, size: size, phase: phase)
-                        case .hills: hills(context, size: size, phase: phase)
-                        case .gel: gel(context, size: size, phase: phase)
-                        case .ripple: ripples(context, size: size, phase: phase)
-                        case .album: break
+                TimelineView(.animation(minimumInterval: 1.0 / 24, paused: activeSpeed == 0)) { timeline in
+                    // A paused timeline can retain an older date while the setting changes.
+                    let date = activeSpeed == 0 ? Date.now : timeline.date
+                    let movement = motion(at: date)
+                    let phase = clock.phase(at: date, period: style == .album ? 48 : 64)
+                    if style == .album {
+                        let colors = albumColors.isEmpty && (primary != nil || secondary != nil)
+                            ? [primary ?? .cyan, secondary ?? .indigo] : albumColors
+                        AlbumBackdrop(colors: colors, phase: phase + movement * 0.48)
+                    } else if let artwork = style.artwork {
+                        ArtworkWallpaper(artwork: artwork, phase: phase, movement: movement,
+                                         primary: palette.primary, secondary: palette.secondary)
+                    } else {
+                        Canvas { context, size in
+                            drawFrame(context, size: size, phase: phase, movement: movement)
                         }
+                        .scaleEffect(1 + abs(movement) * 0.045)
+                        .clipped()
                     }
-                    .scaleEffect(1 + pulse * 0.045)
-                    .clipped()
                 }
             }
         }
+        .onAppear { clock.setSpeed(activeSpeed) }
+        .onChange(of: activeSpeed) { clock.setSpeed($0) }
         .onReceive(visualizer?.$lastBeat.eraseToAnyPublisher() ?? Just<Date?>(nil).eraseToAnyPublisher()) { lastBeat = $0 }
+        .onReceive(audioPublisher) { audio = $0 }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
 
-    // Keep each preset's shadows and highlights when recoloring its shapes.
-    private func tint(_ original: Color, secondary useSecondary: Bool = false) -> Color {
+    private var activeSpeed: Double {
+        reduceMotion || !style.isAnimated ? 0 : WallpaperMotionClock.clampedSpeed(speed)
+    }
+
+    private var audioPublisher: AnyPublisher<WallpaperAudioFeatures, Never> {
+        if reaction != .beat, let visualizer { return visualizer.$motionFeatures.eraseToAnyPublisher() }
+        return Just(WallpaperAudioFeatures()).eraseToAnyPublisher()
+    }
+
+    private func motion(at date: Date) -> Double {
+        guard activeSpeed > 0, visualizer != nil else { return 0 }
+        let amount = reaction.offset(features: audio, beat: WallpaperBeat.amount(since: lastBeat, at: date))
+        return amount * sensitivity
+    }
+
+    func drawFrame(_ context: GraphicsContext, size: CGSize, phase: Double, movement: Double) {
+        guard size.width > 0, size.height > 0 else { return }
+        let reactingPhase = phase + movement * 0.42
+        switch style {
+        case .neon: neon(context, size: size, phase: reactingPhase)
+        case .silk: silk(context, size: size, phase: reactingPhase)
+        case .hills: hills(context, size: size, phase: reactingPhase)
+        case .gel: gel(context, size: size, phase: reactingPhase)
+        case .ripple: ripples(context, size: size, phase: reactingPhase)
+        case .starfield: starfield(context, size: size, phase: phase, movement: movement)
+        case .rain: rain(context, size: size, phase: phase, movement: movement)
+        case .atlas: atlas(context, size: size, phase: phase, movement: movement)
+        case .prism: prism(context, size: size, phase: phase, movement: movement)
+        case .tiles: tiles(context, size: size, phase: phase, movement: movement)
+        case .lanterns: lanterns(context, size: size, phase: phase, movement: movement)
+        case .album, .grainOrbs, .cloudRibbons, .thermalFlow, .sunlitMeadow, .forestCitadel,
+             .starlitCauseway, .neonMesh, .liquidChrome, .prismFolds, .glassMeadow, .glassStars: break
+        }
+    }
+
+    private var palette: (primary: Color?, secondary: Color?) {
         let first = albumColors.first ?? primary
         let second = albumColors.isEmpty ? secondary ?? first : albumColors.dropFirst().first ?? first
-        guard let selected = useSecondary ? second : first,
+        return (first, second)
+    }
+
+    // Keep each preset's shadows and highlights when recoloring its shapes.
+    func tint(_ original: Color, secondary useSecondary: Bool = false) -> Color {
+        guard let selected = useSecondary ? palette.secondary : palette.primary,
               let base = NSColor(original).usingColorSpace(.deviceRGB),
               let custom = NSColor(selected).usingColorSpace(.deviceRGB) else { return original }
         return Color(hue: custom.hueComponent,

@@ -9,6 +9,7 @@ enum LyricsSide: String, CaseIterable {
 
 struct NowPlayingLyrics: View {
     @ObservedObject var model: FlyoutModel
+    var interactive = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var result: LyricsLookup?
     @State private var attempts = 0
@@ -39,7 +40,7 @@ struct NowPlayingLyrics: View {
                     case .unavailable:
                         VStack(spacing: 12) {
                             Text("Lyrics are temporarily unavailable.")
-                            Button("Try Again") { attempts += 1 }
+                            if interactive { Button("Try Again") { attempts += 1 } }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     case nil:
@@ -49,8 +50,16 @@ struct NowPlayingLyrics: View {
                     }
                 }
             }
-            .background(.black.opacity(0.36), in: RoundedRectangle(cornerRadius: 24))
-            .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.12)).allowsHitTesting(false) }
+            .background {
+                if model.lyricsShowsBox { RoundedRectangle(cornerRadius: 24).fill(.black.opacity(0.36)) }
+            }
+            .overlay {
+                if model.lyricsShowsBox {
+                    RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.12)).allowsHitTesting(false)
+                }
+            }
+            .shadow(color: .black.opacity(model.lyricsShowsBox ? 0 : 0.92), radius: 3, y: 1)
+            .shadow(color: .black.opacity(model.lyricsShowsBox ? 0 : 0.65), radius: 9, y: 3)
             .rotation3DEffect(.degrees(model.lyricsSide.angle), axis: (x: 0, y: 1, z: 0), perspective: 0.58)
             .padding(.horizontal, 12)
             .padding(.vertical, 15)
@@ -94,7 +103,7 @@ struct NowPlayingLyrics: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, lyrics.isTimed ? max(12, geometry.size.height * 0.34) : 12)
                     }
-                    .scrollIndicators(lyrics.isTimed ? .hidden : .visible)
+                    .scrollIndicators(lyrics.isTimed || !interactive ? .hidden : .visible)
                     .mask {
                         if lyrics.isTimed {
                             LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .white, location: 0.14),

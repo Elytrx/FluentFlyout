@@ -41,7 +41,7 @@ enum SpotifyLibraryError: LocalizedError {
         case .invalidClientID: return "Enter the Client ID from your Spotify developer app."
         case .invalidCallback: return "Spotify sign-in could not be verified. Try connecting again."
         case .notAuthorized: return "Connect your Spotify account again to continue."
-        case .keychain: return "FluentFlyout couldn’t access its Spotify credentials in Keychain."
+        case .keychain: return "Flow couldn’t access its Spotify credentials in Keychain."
         case .http(403): return "Spotify denied access. Check that your account can use this developer app."
         case .http(429): return "Spotify is limiting requests. Wait a moment and try again."
         case .http: return "Spotify couldn’t complete the request. Try again."

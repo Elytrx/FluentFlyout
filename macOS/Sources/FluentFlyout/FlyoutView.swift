@@ -5,24 +5,14 @@ struct FlyoutView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var seekPosition: Double?
     @State private var artworkAccent: Color?
-    @State private var showsSettings = false
 
     private var accent: Color { artworkAccent ?? Color(red: 0.56, green: 0.84, blue: 0.81) }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            if showsSettings {
-                ScrollView {
-                    settings
-                        .padding(.horizontal, 17)
-                        .padding(.bottom, 17)
-                }
-                .frame(height: 340)
-            } else {
-                content(artworkSize: 82)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            content(artworkSize: 82)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(width: 354)
         .background { backdrop }
@@ -35,8 +25,7 @@ struct FlyoutView: View {
 
     private var header: some View {
         HStack {
-            Label(showsSettings ? "Settings" : "Now Playing",
-                  systemImage: showsSettings ? "gearshape" : "waveform")
+            Label("Now Playing", systemImage: "waveform")
                 .font(.system(size: 11, weight: .semibold))
                 .tracking(1.2)
                 .textCase(.uppercase)
@@ -45,16 +34,12 @@ struct FlyoutView: View {
             Spacer()
             Button {
                 seekPosition = nil
-                showsSettings.toggle()
+                model.showSettings?()
             } label: {
-                if showsSettings {
-                    Text("Done")
-                } else {
-                    Label("Settings", systemImage: "gearshape")
-                }
+                Label("Settings", systemImage: "gearshape")
             }
             .buttonStyle(.bordered)
-            .help(showsSettings ? "Back to playback" : "Open FluentFlyout Settings")
+            .help("Open Flow Settings")
         }
         .padding(.horizontal, 17)
         .padding(.vertical, 12)
@@ -119,24 +104,6 @@ struct FlyoutView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
         }
-    }
-
-    private var settings: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button("Spotify Library…") {
-                showsSettings = false
-                model.showSpotifyLibrary?()
-            }
-            Button("Now Playing Display") {
-                showsSettings = false
-                model.showNowPlayingDisplay?()
-            }
-            Divider()
-            FlyoutPreferences(model: model)
-            Divider()
-            Button("Quit FluentFlyout") { NSApp.terminate(nil) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func playback(for track: Track) -> some View {
@@ -325,6 +292,7 @@ struct ArtworkTile: View {
     let artwork: NSImage?
     let size: CGFloat
     let accent: Color
+    var cornerRadius: CGFloat = 11
 
     var body: some View {
         ZStack {
@@ -345,9 +313,9 @@ struct ArtworkTile: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 11))
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .circular))
         .overlay {
-            RoundedRectangle(cornerRadius: 11).strokeBorder(.white.opacity(0.14))
+            RoundedRectangle(cornerRadius: cornerRadius, style: .circular).strokeBorder(.white.opacity(0.14))
         }
         .accessibilityHidden(true)
     }

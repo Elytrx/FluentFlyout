@@ -57,6 +57,21 @@ final class FlyoutModel: ObservableObject {
     @Published var lyricsSide: LyricsSide {
         didSet { defaults.set(lyricsSide.rawValue, forKey: "lyricsSide") }
     }
+    @Published var lyricsShowsBox: Bool {
+        didSet { defaults.set(lyricsShowsBox, forKey: "lyricsShowsBox") }
+    }
+    @Published var wallpaperShowsLyrics: Bool {
+        didSet { defaults.set(wallpaperShowsLyrics, forKey: "wallpaperShowsLyrics") }
+    }
+    @Published var visualizerThickness: Double {
+        didSet { defaults.set(visualizerThickness, forKey: "visualizerThickness") }
+    }
+    @Published var visualizerRoundness: Double {
+        didSet { defaults.set(visualizerRoundness, forKey: "visualizerRoundness") }
+    }
+    @Published var albumRoundness: Double {
+        didSet { defaults.set(albumRoundness, forKey: "albumRoundness") }
+    }
     @Published var albumEffect: ArtworkEffect {
         didSet {
             defaults.set(albumEffect.rawValue, forKey: "albumEffect")
@@ -70,7 +85,10 @@ final class FlyoutModel: ObservableObject {
         }
     }
     @Published var wallpaperStyle: WallpaperStyle {
-        didSet { defaults.set(wallpaperStyle.rawValue, forKey: "wallpaperStyle") }
+        didSet {
+            defaults.set(wallpaperStyle.rawValue, forKey: "wallpaperStyle")
+            if wallpaperRespondsToMusic(wallpaperStyle) { updateArtworkEffects?() }
+        }
     }
     @Published var wallpaperMatchesSong: Bool {
         didSet { defaults.set(wallpaperMatchesSong, forKey: "wallpaperMatchesSong") }
@@ -79,6 +97,18 @@ final class FlyoutModel: ObservableObject {
         didSet {
             defaults.set(wallpaperReactsToBeat, forKey: "wallpaperReactsToBeat")
             updateArtworkEffects?()
+        }
+    }
+    @Published var wallpaperReaction: WallpaperReaction {
+        didSet { defaults.set(wallpaperReaction.rawValue, forKey: "wallpaperReaction") }
+    }
+    @Published var wallpaperSensitivity: Double {
+        didSet { defaults.set(wallpaperSensitivity, forKey: "wallpaperSensitivity") }
+    }
+    @Published var wallpaperSpeed: Double {
+        didSet {
+            defaults.set(wallpaperSpeed, forKey: "wallpaperSpeed")
+            if oldValue == 0, wallpaperSpeed > 0 { updateArtworkEffects?() }
         }
     }
     @Published var wallpaperShowsArtwork: Bool {
@@ -99,8 +129,17 @@ final class FlyoutModel: ObservableObject {
             updateArtworkEffects?()
         }
     }
+    @Published var desktopShowsPlayback: Bool {
+        didSet { defaults.set(desktopShowsPlayback, forKey: "desktopShowsPlayback") }
+    }
+    @Published var desktopShowsVolume: Bool {
+        didSet { defaults.set(desktopShowsVolume, forKey: "desktopShowsVolume") }
+    }
     @Published var desktopWallpaperStyle: WallpaperStyle {
-        didSet { defaults.set(desktopWallpaperStyle.rawValue, forKey: "desktopWallpaperStyle") }
+        didSet {
+            defaults.set(desktopWallpaperStyle.rawValue, forKey: "desktopWallpaperStyle")
+            if desktopShowsWallpaper, wallpaperRespondsToMusic(desktopWallpaperStyle) { updateArtworkEffects?() }
+        }
     }
     @Published var desktopShadowStrength: Double {
         didSet { defaults.set(desktopShadowStrength, forKey: "desktopShadowStrength") }
@@ -128,18 +167,26 @@ final class FlyoutModel: ObservableObject {
 
     func usesAudio(_ layout: PlaybackLayout) -> Bool {
         switch layout {
-        case .spectrum: return true
+        case .spectrum, .circle: return true
         case .artwork: return albumEffect == .spectrum
         case .vinyl: return vinylEffect == .spectrum
         }
     }
 
+    func wallpaperRespondsToMusic(_ style: WallpaperStyle) -> Bool {
+        wallpaperReactsToBeat && wallpaperSpeed > 0 && style.isAnimated
+    }
+
+    var displayNeedsAudio: Bool { wallpaperRespondsToMusic(wallpaperStyle) || usesAudio(displayLayout) }
+
+    var wallpaperShowsStage: Bool { wallpaperShowsArtwork || wallpaperLayout == .spectrum || wallpaperLayout == .circle }
+
     var wallpaperNeedsAudio: Bool {
-        wallpaperReactsToBeat || ((wallpaperShowsArtwork || wallpaperLayout == .spectrum) && usesAudio(wallpaperLayout))
+        wallpaperRespondsToMusic(wallpaperStyle) || (wallpaperShowsStage && usesAudio(wallpaperLayout))
     }
 
     var desktopNeedsAudio: Bool {
-        usesAudio(desktopLayout.playbackLayout) || (desktopShowsWallpaper && wallpaperReactsToBeat)
+        usesAudio(desktopLayout.playbackLayout) || (desktopShowsWallpaper && wallpaperRespondsToMusic(desktopWallpaperStyle))
     }
 
     var wallpaperSongColors: [Color] {
@@ -190,6 +237,7 @@ final class FlyoutModel: ObservableObject {
     var resizeDesktopPlayer: ((CGFloat) -> Void)?
     var showSpotifyLibrary: (() -> Void)?
     var showNowPlayingDisplay: (() -> Void)?
+    var showSettings: (() -> Void)?
     var updateWallpaper: (() -> Void)?
     var updateArtworkEffects: (() -> Void)?
 
@@ -207,6 +255,10 @@ final class FlyoutModel: ObservableObject {
         defaults.register(defaults: ["announceTracks": true, "showMenuBarTitle": false,
                                      "trackSpectrumColors": true, "openNowPlayingOnLaunch": true,
                                      "wallpaperMatchesSong": true, "wallpaperShowsArtwork": true,
+                                     "lyricsShowsBox": true, "desktopShowsPlayback": true,
+                                     "desktopShowsVolume": true, "wallpaperSensitivity": 1.0, "wallpaperSpeed": 1.0,
+                                     "visualizerThickness": 0.68, "visualizerRoundness": 0.0,
+                                     "albumRoundness": 0.08,
                                      "desktopShadowStrength": 0.88, "desktopShadowBlur": 5.0])
         source = defaults.string(forKey: "source").flatMap(Player.init(rawValue:))
         announceTracks = defaults.bool(forKey: "announceTracks")
@@ -221,16 +273,26 @@ final class FlyoutModel: ObservableObject {
         openNowPlayingOnLaunch = defaults.bool(forKey: "openNowPlayingOnLaunch")
         lyricsMode = defaults.string(forKey: "lyricsMode").flatMap(LyricsMode.init(rawValue:)) ?? (demo ? .automatic : .off)
         lyricsSide = defaults.string(forKey: "lyricsSide").flatMap(LyricsSide.init(rawValue:)) ?? .right
+        lyricsShowsBox = defaults.bool(forKey: "lyricsShowsBox")
+        wallpaperShowsLyrics = defaults.bool(forKey: "wallpaperShowsLyrics")
+        visualizerThickness = min(0.96, max(0.18, defaults.double(forKey: "visualizerThickness")))
+        visualizerRoundness = min(1, max(0, defaults.double(forKey: "visualizerRoundness")))
+        albumRoundness = min(1, max(0, defaults.double(forKey: "albumRoundness")))
         albumEffect = defaults.string(forKey: "albumEffect").flatMap(ArtworkEffect.init(rawValue:)) ?? .spectrum
         vinylEffect = defaults.string(forKey: "vinylEffect").flatMap(ArtworkEffect.init(rawValue:)) ?? .progress
         let savedWallpaperStyle = defaults.string(forKey: "wallpaperStyle").flatMap(WallpaperStyle.init(rawValue:)) ?? .album
         wallpaperStyle = savedWallpaperStyle
         wallpaperMatchesSong = defaults.bool(forKey: "wallpaperMatchesSong")
         wallpaperReactsToBeat = defaults.bool(forKey: "wallpaperReactsToBeat")
+        wallpaperReaction = defaults.string(forKey: "wallpaperReaction").flatMap(WallpaperReaction.init(rawValue:)) ?? .beat
+        wallpaperSensitivity = min(2, max(0.2, defaults.double(forKey: "wallpaperSensitivity")))
+        wallpaperSpeed = WallpaperMotionClock.clampedSpeed(defaults.double(forKey: "wallpaperSpeed"))
         wallpaperShowsArtwork = defaults.bool(forKey: "wallpaperShowsArtwork")
         wallpaperPrimary = defaults.string(forKey: "wallpaperPrimary")
         wallpaperSecondary = defaults.string(forKey: "wallpaperSecondary")
         desktopShowsWallpaper = defaults.bool(forKey: "desktopShowsWallpaper")
+        desktopShowsPlayback = defaults.bool(forKey: "desktopShowsPlayback")
+        desktopShowsVolume = defaults.bool(forKey: "desktopShowsVolume")
         desktopWallpaperStyle = defaults.string(forKey: "desktopWallpaperStyle")
             .flatMap(WallpaperStyle.init(rawValue:)) ?? savedWallpaperStyle
         desktopShadowStrength = min(1, max(0, defaults.double(forKey: "desktopShadowStrength")))

@@ -48,17 +48,25 @@ private struct VisualizerWallpaperView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            Group {
-                if model.wallpaperShowsArtwork || model.wallpaperLayout == .spectrum {
-                    PlaybackStage(model: model, layout: model.wallpaperLayout)
-                } else {
-                    Color.clear
+            HStack(spacing: 20) {
+                let showsLyrics = model.wallpaperShowsLyrics && model.lyricsMode != .off
+                let lyricsWidth = min(660, geometry.size.width * 0.40)
+                if showsLyrics, model.lyricsSide == .left { lyricsPanel(width: lyricsWidth) }
+                Group {
+                    if model.wallpaperShowsStage {
+                        PlaybackStage(model: model, layout: model.wallpaperLayout)
+                    } else {
+                        Color.clear
+                    }
                 }
+                .frame(maxWidth: .infinity)
+                if showsLyrics, model.lyricsSide == .right { lyricsPanel(width: lyricsWidth) }
             }
+                .padding(.horizontal, 24)
                 .frame(height: geometry.size.height * 0.72)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .bottom) {
-                    if let track = model.track {
+                    if model.wallpaperShowsArtwork, let track = model.track {
                         VStack(spacing: 5) {
                             Text(track.title)
                                 .font(.system(size: min(64, max(24, geometry.size.width * 0.042)),
@@ -80,5 +88,12 @@ private struct VisualizerWallpaperView: View {
         .foregroundStyle(.white)
         .background { ConfiguredWallpaper(model: model, style: model.wallpaperStyle) }
         .environment(\.colorScheme, .dark)
+    }
+
+    private func lyricsPanel(width: CGFloat) -> some View {
+        NowPlayingLyrics(model: model, interactive: false)
+            .id(model.track?.key)
+            .id(model.lyricsMode)
+            .frame(width: width)
     }
 }

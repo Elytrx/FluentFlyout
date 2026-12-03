@@ -12,6 +12,7 @@ final class AudioVisualizer: ObservableObject {
     @Published private(set) var state: State = .off
     @Published private(set) var levels = Array(repeating: Float(0), count: AudioSpectrum.bandCount)
     @Published private(set) var lastBeat: Date?
+    @Published private(set) var motionFeatures = WallpaperAudioFeatures()
     private let demo: Bool
     private var capture: SCStream?
     private var receiver: SpectrumReceiver?
@@ -45,6 +46,7 @@ final class AudioVisualizer: ObservableObject {
         silenceTask = nil
         lastSample = nil
         lastBeat = nil
+        motionFeatures = WallpaperAudioFeatures()
         beatDetector = BeatDetector()
         state = .off
         levels = Self.silence
@@ -131,6 +133,7 @@ final class AudioVisualizer: ObservableObject {
                 guard !Task.isCancelled, let self else { return }
                 if let lastSample, lastSample.duration(to: .now) > .milliseconds(300) {
                     levels = Self.silence
+                        motionFeatures = WallpaperAudioFeatures()
                     self.lastSample = nil
                 }
             }
@@ -142,6 +145,7 @@ final class AudioVisualizer: ObservableObject {
         lastSample = .now
         let now = Date.now
         if beatDetector.update(values, at: now) { lastBeat = now }
+        motionFeatures = motionFeatures.following(values)
         levels = zip(levels, values).map { previous, current in
             current >= previous ? current : previous * 0.64 + current * 0.36
         }
@@ -155,6 +159,36 @@ final class AudioVisualizer: ObservableObject {
 
     private static let silence = Array(repeating: Float(0), count: AudioSpectrum.bandCount)
     private static let logger = Logger(subsystem: "io.github.elytrx.fluentflyout", category: "system-audio")
+}
+
+struct WallpaperAudioFeatures {
+    var bass = 0.0
+    var mids = 0.0
+    var treble = 0.0
+    var melody = 0.0
+
+    var overall: Double { (bass + mids + treble) / 3 }
+
+    func following(_ values: [Float]) -> Self {
+        guard values.count >= 80 else { return self }
+        func mean(_ range: Range<Int>) -> Double {
+            Double(values[range].reduce(0, +)) / Double(range.count)
+        }
+        let middle = mean(24..<55)
+        // Follow a prominent midrange pitch in the mix and smooth its motion across frames.
+        let peak = (24..<57).max { a, b in prominence(values, at: a) < prominence(values, at: b) } ?? 24
+        let weight = min(1, max(middle * 2.6, Double(values[peak]) * 0.55))
+        let contour = values[peak] > 0.06 ? (Double(peak - 24) / 32 - 0.5) * weight : 0
+        return Self(bass: bass * 0.65 + mean(0..<24) * 0.35,
+                    mids: mids * 0.65 + middle * 0.35,
+                    treble: treble * 0.65 + mean(55..<80) * 0.35,
+                    melody: melody * 0.86 + contour * 0.14)
+    }
+
+    private func prominence(_ values: [Float], at index: Int) -> Float {
+        let local = (values[index - 2] + values[index + 2]) / 2
+        return values[index] - 0.58 * local - Float(index - 24) * 0.003
+    }
 }
 
 // Positive spectral flux catches bass and percussion attacks without pulsing on a sustained note.
@@ -323,9 +357,9 @@ struct AudioAccessHint: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             if #available(macOS 14.2, *) {
-                Text("Can’t start system audio. Check audio access for the Desktop copy of FluentFlyout, then retry.")
+                Text("Can’t start system audio. Check audio access for the Desktop copy of Flow, then retry.")
             } else {
-                Text("Allow Screen & System Audio Recording for FluentFlyout, then retry.")
+                Text("Allow Screen & System Audio Recording for Flow, then retry.")
             }
             Button("Open Audio Privacy Settings") {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
@@ -343,6 +377,8 @@ struct SpectrumView: View {
     let colors: [Color]
     var compact = false
     var edge: Int?
+    var thickness: Double?
+    var roundness: Double = 0
 
     var body: some View {
         Canvas { context, size in
@@ -365,10 +401,12 @@ struct SpectrumView: View {
                 let position = (Double(index) + 0.5) / Double(count)
                 let envelope = edge == nil ? pow(sin(.pi * position), 0.60) : 1
                 let height = min(size.height, max(compact ? 1 : 2, size.height * CGFloat(level) * envelope))
-                let width = compact ? min(2, step * 0.44) : min(15, step * 0.73)
-                bars.addRect(CGRect(x: (CGFloat(index) + 0.5) * step - width / 2,
-                                   y: (size.height - height) / (edge == nil ? 2 : 1),
-                                   width: width, height: height))
+                let fraction = thickness ?? (compact ? 0.44 : 0.73)
+                let width = min(compact ? 5 : 18, step * fraction)
+                let rect = CGRect(x: (CGFloat(index) + 0.5) * step - width / 2,
+                                  y: (size.height - height) / (edge == nil ? 2 : 1),
+                                  width: width, height: height)
+                bars.addPath(Path(roundedRect: rect, cornerRadius: min(width, height) * roundness / 2))
             }
             let opacity = levels.contains(where: { $0 > 0.01 }) ? 1.0 : 0.30
             let gradient = GraphicsContext.Shading.linearGradient(

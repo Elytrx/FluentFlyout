@@ -2,7 +2,7 @@ import SwiftUI
 
 struct AlbumBackdrop: View {
     let colors: [Color]
-    var lastBeat: Date?
+    var phase: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -22,12 +22,8 @@ struct AlbumBackdrop: View {
     }
 
     private var ribbons: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion)) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 48)
-            let phase = reduceMotion ? 0.0 : time * Double.pi / 24 + WallpaperBeat.amount(since: lastBeat, at: timeline.date) * 0.42
-            Canvas { context, size in
-                drawRibbons(in: context, size: size, phase: phase)
-            }
+        Canvas { context, size in
+            drawRibbons(in: context, size: size, phase: phase)
         }
     }
 

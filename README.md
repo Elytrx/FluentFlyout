@@ -1,3 +1,11 @@
+# Flow for macOS
+
+<img src="macOS/Packaging/FlowLogo.png" alt="Flow logo" width="112">
+
+Flow brings FluentFlyout’s media controls to macOS, with a Now Playing display, a floating Desktop Player, a visualizer, and animated wallpapers. [Build and run Flow](macOS/README.md).
+
+## FluentFlyout for Windows
+
 <p align="center">
 	<picture>
 		<source width="65%" alt="fluentflyout-title" media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/daa2969f-8ad2-4832-8253-26133a50c921" />
@@ -21,8 +29,6 @@ FluentFlyout is the modern Flyout app for Windows, built with Fluent 2 Design pr
 The UI seemingly blends in with Windows 11, providing you an uninterrupted, clean, and native-like experience when controlling your media, lock keys, and more.  
 
 FluentFlyout features smooth animations, blends with your system's color themes and includes a suite of personalization settings while providing media controls, information and more in nice and modern looking popup flyouts.
-
-See [FluentFlyout for macOS](macOS/README.md) to build and try this fork's native menu bar app.
 
 <a href="https://apps.microsoft.com/detail/9n45nsm4tnbp?referrer=appbadge&cid=GitHub_README&mode=direct">
 	<img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200"/>
